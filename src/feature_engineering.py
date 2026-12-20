@@ -105,6 +105,8 @@ def prepare_modeling_data(
         y = featured["fare_amount"].astype(float)
     elif task_key in ("regression_duration_pretrip", "regression_duration_posttrip"):
         y = featured["duration_min"].astype(float)
+    elif task_key == "classification_long_trip":
+        y = (featured["duration_min"] >= 20.0).astype(int)
     else:
         raise ValueError(f"Target builder non implémenté pour {task_key}")
 

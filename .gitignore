@@ -19,3 +19,4 @@ Thumbs.db
 # Raw parquet data (external ~59 MB dataset) & redundant Colab ZIP bundle
 *.parquet
 artifacts/colab_artifacts.zip
+artifacts/uploads/

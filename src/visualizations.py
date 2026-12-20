@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 from scipy import stats
 
 PALETTE_PRIMARY = "#1B5E20"
@@ -164,13 +165,15 @@ def plot_skewness_before_after(
 ) -> go.Figure:
     """Overlay original vs transformed numeric distribution."""
     fig = go.Figure()
+    before_ser = pd.Series(before_s).dropna()
+    after_ser = pd.Series(after_s).dropna()
     fig.add_trace(
-        go.Histogram(x=before_s, name=f"Avant (skew={before_s.skew():.2f})", opacity=0.65, marker_color=PALETTE_ACCENT)
+        go.Histogram(x=before_ser, name=f"Avant (skew={before_ser.skew():.2f})", opacity=0.65, marker_color=PALETTE_ACCENT)
     )
     fig.add_trace(
         go.Histogram(
-            x=after_s,
-            name=f"Après {method_label} (skew={pd.Series(after_s).skew():.2f})",
+            x=after_ser,
+            name=f"Après {method_label} (skew={after_ser.skew():.2f})",
             opacity=0.65,
             marker_color=PALETTE_PRIMARY,
         )
@@ -465,3 +468,178 @@ def plot_regression_diagnostics(
     _apply_clean_layout(fig_hist, f"Distribution des Erreurs de Régression — {model_name}", 360)
 
     return fig_pva, fig_res, fig_hist
+
+
+def plot_sampling_mad_bars(comp_df: pd.DataFrame) -> go.Figure:
+    """Compare MAD Hours & MAD Days across Chapter 03 probabilistic sampling methods."""
+    sub = comp_df[comp_df["Méthode"] != "Population Complète (Référence)"].copy()
+    if "MAD Heures (pts %)" not in sub.columns:
+        return go.Figure()
+    melted = sub.melt(
+        id_vars=["Méthode"],
+        value_vars=["MAD Heures (pts %)", "MAD Jours (pts %)"],
+        var_name="Critère",
+        value_name="Écart MAD (pts %)",
+    )
+    fig = px.bar(
+        melted,
+        x="Méthode",
+        y="Écart MAD (pts %)",
+        color="Critère",
+        barmode="group",
+        text_auto=".3f",
+        color_discrete_sequence=[PALETTE_PRIMARY, PALETTE_ACCENT],
+    )
+    return _apply_clean_layout(fig, "Fidélité Temporelle (MAD Heures & Jours — Plus Bas = Plus Fidèle)", 390)
+
+
+def plot_clustering_k_selection(k_df: pd.DataFrame, algorithm: str = "kmeans") -> go.Figure:
+    """Plot Elbow (Inertia), Silhouette, Davies-Bouldin (and BIC if GMM) across K."""
+    has_inertia = "Inertie" in k_df.columns and k_df["Inertie"].notna().any()
+    has_bic = "BIC (GMM)" in k_df.columns and k_df["BIC (GMM)"].notna().any()
+
+    cols = 3 if (has_inertia or has_bic) else 2
+    subtitles = (
+        ["Méthode du Coude (Inertie)", "Score Silhouette (Plus haut = Mieux)", "Davies-Bouldin (Plus bas = Mieux)"]
+        if has_inertia
+        else (
+            ["Critère BIC GMM (Plus bas = Mieux)", "Score Silhouette (Plus haut = Mieux)", "Davies-Bouldin (Plus bas = Mieux)"]
+            if has_bic
+            else ["Score Silhouette (Plus haut = Mieux)", "Davies-Bouldin (Plus bas = Mieux)"]
+        )
+    )
+    fig = make_subplots(rows=1, cols=cols, subplot_titles=subtitles)
+
+    col_idx = 1
+    if has_inertia:
+        fig.add_trace(
+            go.Scatter(x=k_df["K"], y=k_df["Inertie"], mode="lines+markers", name="Inertie", line=dict(color=PALETTE_BLUE, width=3)),
+            row=1,
+            col=col_idx,
+        )
+        col_idx += 1
+    elif has_bic:
+        fig.add_trace(
+            go.Scatter(x=k_df["K"], y=k_df["BIC (GMM)"], mode="lines+markers", name="BIC", line=dict(color=PALETTE_BLUE, width=3)),
+            row=1,
+            col=col_idx,
+        )
+        col_idx += 1
+
+    fig.add_trace(
+        go.Scatter(x=k_df["K"], y=k_df["Silhouette"], mode="lines+markers", name="Silhouette", line=dict(color=PALETTE_PRIMARY, width=3)),
+        row=1,
+        col=col_idx,
+    )
+    fig.add_trace(
+        go.Scatter(x=k_df["K"], y=k_df["Davies-Bouldin"], mode="lines+markers", name="Davies-Bouldin", line=dict(color=PALETTE_ACCENT, width=3)),
+        row=1,
+        col=col_idx + 1,
+    )
+    return _apply_clean_layout(fig, f"Choix du Nombre de Clusters K ({algorithm.upper()}) — Coude, Silhouette & Davies-Bouldin", 390)
+
+
+def plot_cluster_hourly_profiles(hourly_curves_df: pd.DataFrame) -> go.Figure:
+    """Plot 24-hour departure profiles for each discovered zone cluster."""
+    fig = px.line(
+        hourly_curves_df,
+        x="Heure",
+        y="Part Relative (%)",
+        color="Cluster",
+        markers=True,
+        color_discrete_sequence=COLOR_SEQ,
+    )
+    fig.update_xaxes(dtick=2, title_text="Heure de prise en charge (0h–23h)")
+    fig.update_yaxes(title_text="Part moyenne des départs (%)")
+    return _apply_clean_layout(fig, "Signatures Horaires 24h des Clusters de Zones NYC", 430)
+
+
+def plot_cluster_scatter_profiles(labeled_df: pd.DataFrame) -> go.Figure:
+    """Plot interpretable business scatter (Morning 6h-10h % vs Evening 17h-23h %) by cluster."""
+    work = labeled_df.copy()
+    work["Cluster_Label"] = work["Cluster"].apply(lambda c: "Bruit (-1)" if int(c) == -1 else f"Cluster {int(c)}")
+    fig = px.scatter(
+        work,
+        x="part_matin_6_10_%",
+        y="part_soir_17_23_%",
+        color="Cluster_Label",
+        size="total_trips",
+        size_max=34,
+        hover_name="Zone",
+        hover_data={"total_trips": ":,", "part_nuit_0_5_%": ":.1f", "Cluster_Label": True},
+        color_discrete_sequence=COLOR_SEQ,
+    )
+    fig.update_xaxes(title_text="Part des départs Matin 6h–10h (%)")
+    fig.update_yaxes(title_text="Part des départs Soir 17h–23h (%)")
+    return _apply_clean_layout(fig, "Positionnement Horaires des Zones : Activité Matin vs Soir (Sans ACP)", 450)
+
+
+def plot_zone_profiles_heatmap(labeled_df: pd.DataFrame, hour_cols: List[str], top_n: int = 80) -> go.Figure:
+    """Render Zone x 24h heatmap sorted by Cluster ID and volume."""
+    sub = (
+        labeled_df.sort_values(["Cluster", "total_trips"], ascending=[True, False])
+        .head(top_n)
+        .copy()
+    )
+    z_mat = sub[hour_cols].to_numpy(dtype=float)
+    y_labels = [f"[C{r['Cluster']}] {r['Zone']}" for _, r in sub.iterrows()]
+    x_labels = [f"{h}h" for h in range(len(hour_cols))]
+    fig = px.imshow(
+        z_mat,
+        x=x_labels,
+        y=y_labels,
+        aspect="auto",
+        color_continuous_scale="YlGn",
+        labels={"color": "Part (%)"},
+    )
+    return _apply_clean_layout(fig, f"Carte de Chaleur des Profils 24h par Cluster (Top {len(sub)} Zones)", max(460, min(850, 12 * len(sub))))
+
+
+def plot_cah_dendrogram(dendro_data: Dict[str, Any]) -> go.Figure:
+    """Render SciPy CAH linkage dendrogram cleanly in Plotly."""
+    fig = go.Figure()
+    for xs, ys in zip(dendro_data["icoord"], dendro_data["dcoord"]):
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines",
+                line=dict(color=PALETTE_PRIMARY, width=1.8),
+                showlegend=False,
+                hoverinfo="y",
+            )
+        )
+    fig.update_xaxes(title_text="Fusions hiérarchiques (groupes tronqués)", showticklabels=False)
+    fig.update_yaxes(title_text="Distance de fusion (Linkage)")
+    return _apply_clean_layout(fig, "Dendrogramme CAH (Chapitre 06 — Hauteur de Coupe)", 410)
+
+
+def plot_duration_by_hour_error(hours: np.ndarray, y_true: np.ndarray, y_pred: np.ndarray, model_name: str) -> go.Figure:
+    """Compare real vs predicted duration and MAE across the 24 hours of the day."""
+    df_h = pd.DataFrame(
+        {
+            "Heure": np.asarray(hours, dtype=int),
+            "Durée Réelle": np.asarray(y_true, dtype=float),
+            "Durée Prédite": np.asarray(y_pred, dtype=float),
+        }
+    )
+    df_h["Erreur Abs (min)"] = np.abs(df_h["Durée Réelle"] - df_h["Durée Prédite"])
+    grp = df_h.groupby("Heure", as_index=False).mean().sort_values("Heure")
+
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(
+        go.Scatter(x=grp["Heure"], y=grp["Durée Réelle"], name="Réel moy. (min)", mode="lines+markers", line=dict(color=PALETTE_PRIMARY, width=3)),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(x=grp["Heure"], y=grp["Durée Prédite"], name="Prédit moy. (min)", mode="lines+markers", line=dict(color=PALETTE_BLUE, dash="dash", width=2.5)),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Bar(x=grp["Heure"], y=grp["Erreur Abs (min)"], name="MAE horaire (min)", opacity=0.35, marker_color=PALETTE_ACCENT),
+        secondary_y=True,
+    )
+    fig.update_xaxes(dtick=2, title_text="Heure de la journée (0h–23h)")
+    fig.update_yaxes(title_text="Durée moyenne (min)", secondary_y=False)
+    fig.update_yaxes(title_text="MAE horaire (min)", secondary_y=True)
+    return _apply_clean_layout(fig, f"Durée Réelle vs Prédite & Erreur MAE par Heure — {model_name}", 420)

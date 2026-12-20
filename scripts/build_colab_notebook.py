@@ -30,14 +30,13 @@ def build_notebook() -> dict:
         )
 
     md(
-        """# 🚕 NYC Yellow Taxi 2025 — Pipeline Professionnel de Data Mining (Google Colab)
+        """# 🚕 Taxis de New York — Équipe 10 · Binôme (MOUSSAOUI MOAD & BENASSOU NOUSAIRE)
 
-**Architecture & Bonnes Pratiques** :
-- **Processus KDD (Chapitres 01–05)** : Sélection, Audit Qualité (6 dimensions), Prétraitement Anti-Fuite, Échantillonnage Probabiliste, Équilibrage des Classes (SMOTE / ADASYN / Hybrides), Sélection de Variables (Filter, Wrapper, Embedded), Modélisation Classification & Régression, Évaluation complète.
-- **Data Engineering** : Lecture colonnaire Parquet avec `polars` / `pyarrow`, contrat de schéma, traçabilité des anomalies sur 3,475,226 trajets.
-- **Data Science** : Séparation stratifiée `train_test_split` **avant** toute statistique, `imblearn.pipeline.Pipeline` encapsulant `IQROutlierCapper`, `SimpleImputer`, `ZoneFrequencyEncoder`, `OneHotEncoder`, `StandardScaler`, `SMOTE`/`ADASYN` (uniquement sur Train), validation croisée `StratifiedKFold`, tuning `RandomizedSearchCV`, export `.joblib` + `colab_artifacts.zip` prêt pour **Streamlit**.
-
-> 💡 **Objectif Colab** : Exécutez ce notebook sur Google Colab (RAM étendue / GPU), téléchargez `colab_artifacts.zip`, puis importez-le directement dans l'application Streamlit (`🤖 Modèles ML & Colab`)."""
+- **Filière & Module** : 5IIRK-DDSI G3 (2026-2027) · Data Mining — Pr. Hiba El Balbali
+- **Sujet** : Taxis de New York
+- **Problématique** : *« Quelles zones de la ville ont des profils horaires de courses similaires, et de quoi dépend la durée d'un trajet ? La masse de données impose un échantillonnage soigneusement justifié. »*
+- **Descriptif** : Échantillonner les courses de taxis NYC, regrouper les zones par profil horaire et modéliser la durée d'un trajet.
+- **Pipeline complet KDD (Chapitres 01–06)** : Audit Qualité (6 dimensions) → Nettoyage Déterministe → Échantillonnage Probabiliste Justifié (MAD) → Prétraitement Anti-Fuite → Clustering Zones 24h (K-Means, CAH, DBSCAN, GMM) → Modélisation Durée (tous les modèles du cours + Boosting) → Export `colab_artifacts.zip` pour **Streamlit**."""
     )
 
     md("## 1. Installation des dépendances & Configuration de l'environnement")
@@ -627,7 +626,60 @@ for d_key, num_cols in DUR_SPECS.items():
                 "permutation_importance": perm_recs,
             },
         }, f, indent=2)
-    display(pd.DataFrame(d_metrics).T[["mae", "rmse", "r2", "train_r2", "train_time_s"]].round(4).sort_values("r2", ascending=False))
+    display(pd.DataFrame(d_metrics).T[["mae", "rmse", "r2", "train_r2", "train_time_s"]].round(4).sort_values("r2", ascending=False))"""
+    )
+
+    md(
+        """## 11. Regroupement des Zones par Profil Horaire 24h (Clustering — Chapitre 06)
+- Construction des profils normalisés sur 24h (`h00`..`h23`) depuis la base nettoyée complète (conserve les zones rares).
+- Comparaison de **K-Means**, **CAH (Ward)**, **DBSCAN** et **GMM** + **Coude**, **Silhouette**, **Davies-Bouldin** et **Stabilité ARI**."""
+    )
+    code(
+        """from sklearn.cluster import AgglomerativeClustering, DBSCAN, KMeans
+from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouette_score
+from sklearn.mixture import GaussianMixture
+
+# Agrégation Polars des départs par zone × heure sur base nettoyée complète
+df_h_pd = (
+    df_pl.with_columns(pl.col("tpep_pickup_datetime").dt.hour().alias("hour"))
+    .group_by(["PULocationID", "hour"]).len().to_pandas()
+)
+piv_z = df_h_pd.pivot(index="PULocationID", columns="hour", values="len").fillna(0.0)
+for h in range(24):
+    if h not in piv_z.columns:
+        piv_z[h] = 0.0
+piv_z = piv_z[list(range(24))]
+totals_z = piv_z.sum(axis=1)
+piv_keep = piv_z[totals_z >= 50].copy()
+mat_pct = piv_keep.div(piv_keep.sum(axis=1), axis=0).to_numpy() * 100.0
+X_cl_scaled = StandardScaler().fit_transform(mat_pct)
+
+k_rows = []
+for k in range(2, 9):
+    km_k = KMeans(n_clusters=k, init="k-means++", n_init=10, random_state=42)
+    lbl_k = km_k.fit_predict(X_cl_scaled)
+    k_rows.append({
+        "K": k,
+        "Inertie": round(float(km_k.inertia_), 2),
+        "Silhouette": round(float(silhouette_score(X_cl_scaled, lbl_k)), 4),
+        "Davies-Bouldin": round(float(davies_bouldin_score(X_cl_scaled, lbl_k)), 4),
+    })
+display(pd.DataFrame(k_rows))
+
+km2 = KMeans(n_clusters=2, init="k-means++", n_init=10, random_state=42).fit_predict(X_cl_scaled)
+cah2 = AgglomerativeClustering(n_clusters=2, linkage="ward").fit_predict(X_cl_scaled)
+gmm2 = GaussianMixture(n_components=2, covariance_type="full", random_state=42).fit_predict(X_cl_scaled)
+db2 = DBSCAN(eps=3.0, min_samples=4).fit_predict(X_cl_scaled)
+print(f"Zones clusterisées (seuil 50): {len(piv_keep)} | Silhouette K-Means(K=2): {silhouette_score(X_cl_scaled, km2):.4f} | CAH(K=2): {silhouette_score(X_cl_scaled, cah2):.4f} | GMM(K=2): {silhouette_score(X_cl_scaled, gmm2):.4f} | DBSCAN bruit(-1): {int((db2==-1).sum())}")
+
+# Stabilité ARI sur seuils 30 vs 50 vs 100
+for alt in (30, 100):
+    sub_p = piv_z[totals_z >= alt]
+    sub_x = StandardScaler().fit_transform(sub_p.div(sub_p.sum(axis=1), axis=0).to_numpy() * 100.0)
+    lbl_alt = pd.Series(KMeans(n_clusters=2, init="k-means++", n_init=10, random_state=42).fit_predict(sub_x), index=sub_p.index)
+    lbl_ref = pd.Series(km2, index=piv_keep.index)
+    common = lbl_ref.index.intersection(lbl_alt.index)
+    print(f"Stabilité ARI (50 vs {alt} courses, {len(common)} zones communes) : {adjusted_rand_score(lbl_ref[common], lbl_alt[common]):.4f}")
 
 # Package ZIP pour import direct dans Streamlit
 with zipfile.ZipFile("colab_artifacts.zip", "w", compression=zipfile.ZIP_DEFLATED) as zf:

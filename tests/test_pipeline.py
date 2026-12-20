@@ -6,6 +6,7 @@ import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+import tempfile
 
 import numpy as np
 import pandas as pd
@@ -16,12 +17,19 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from src.clustering import build_hourly_zone_profiles, compute_cluster_stability_ari, run_zone_clustering
 from src.config import FEATURE_SETS
-from src.data_engineering import sample_dataset
+from src.data_engineering import (
+    compute_sampling_fidelity_mad,
+    load_clean_polars,
+    run_full_quality_audit,
+    sample_dataset,
+)
 from src.evaluation import compute_classification_metrics, compute_regression_metrics
 from src.feature_engineering import build_trip_features, prepare_modeling_data
-from src.modeling import build_full_pipeline
+from src.modeling import build_full_pipeline, get_classification_models, get_regression_models
 from src.preprocessing import IQROutlierCapper, ZoneFrequencyEncoder, build_preprocessor
+from src.reporting import build_html_diaporama_deck
 
 
 def _make_synthetic_taxi_df(n: int = 300) -> pd.DataFrame:
@@ -71,7 +79,7 @@ class TestDataMiningPipeline(unittest.TestCase):
             self.assertNotIn("total_amount", X.columns)
             if task_key in ("classification_high_tip", "regression_fare"):
                 self.assertNotIn("fare_amount", X.columns)
-            if task_key == "regression_duration_pretrip":
+            if task_key in ("regression_duration_pretrip", "classification_long_trip"):
                 for forbidden in ("duration_min", "trip_distance", "speed_mph", "fare_amount"):
                     self.assertNotIn(forbidden, X.columns)
                 self.assertIn("pu_do_pair", X.columns)
@@ -158,6 +166,87 @@ class TestDataMiningPipeline(unittest.TestCase):
         Xt_te = prep.transform(X_te)
         self.assertEqual(Xt_tr.shape[1], Xt_te.shape[1])
         self.assertTrue(np.all(np.isfinite(Xt_te)))
+
+    def test_zone_clustering_all_course_algorithms(self):
+        rng = np.random.default_rng(7)
+        rows = []
+        base = datetime(2025, 1, 10, 0, 0)
+        # Morning-heavy zones (1..6) vs Evening-heavy zones (7..12)
+        for zid in range(1, 13):
+            is_morning = zid <= 6
+            probs = np.array([0.08 if (is_morning and 6 <= h <= 10) or ((not is_morning) and 17 <= h <= 22) else 0.025 for h in range(24)])
+            probs = probs / probs.sum()
+            hours = rng.choice(24, size=80, p=probs)
+            for h in hours:
+                dt_p = base + timedelta(hours=int(h), minutes=int(rng.integers(0, 59)))
+                rows.append(
+                    {
+                        "PULocationID": zid,
+                        "tpep_pickup_datetime": dt_p,
+                        "duration_min": float(rng.uniform(5.0, 35.0)),
+                        "trip_distance": float(rng.uniform(1.0, 10.0)),
+                    }
+                )
+        df_syn = pd.DataFrame(rows)
+        profiles_df, meta = build_hourly_zone_profiles(df_syn, min_trips=30, norm_mode="l1_pct")
+        self.assertEqual(meta["n_zones_kept"], 12)
+
+        for algo in ["kmeans", "cah", "gmm", "dbscan"]:
+            res = run_zone_clustering(
+                profiles_df,
+                algorithm=algo,
+                n_clusters=2,
+                linkage_method="ward",
+                eps=5.0,
+                min_samples=3,
+                scale_method="standard",
+            )
+            self.assertEqual(len(res["profiles_labeled"]), 12)
+            self.assertFalse(res["hourly_curves"].empty)
+            if algo == "cah":
+                self.assertIsNotNone(res["dendro_data"])
+            if algo == "gmm":
+                self.assertIsNotNone(res["bic"])
+
+        ari_rows = compute_cluster_stability_ari(df_syn, ref_threshold=30, alt_thresholds=(50,), n_clusters=2)
+        self.assertGreaterEqual(len(ari_rows), 1)
+
+    def test_dynamic_csv_audit_and_parameterized_cleaning(self):
+        df = _make_synthetic_taxi_df(120)
+        # Inject invalid duration & distance outliers to inspect
+        df.loc[0, "trip_distance"] = -5.0
+        df.loc[1, "tpep_dropoff_datetime"] = df.loc[1, "tpep_pickup_datetime"] - timedelta(minutes=10)
+        with tempfile.TemporaryDirectory() as td:
+            csv_path = Path(td) / "test_taxi.csv"
+            df.drop(columns=["duration_min", "speed_mph"]).to_csv(csv_path, index=False)
+            audit = run_full_quality_audit(csv_path)
+            self.assertEqual(audit["n_rows"], 120)
+            self.assertGreaterEqual(audit["anomalies"]["non_positive_distance"], 1)
+            self.assertGreaterEqual(audit["anomalies"]["non_positive_duration"], 1)
+
+            df_clean, log = load_clean_polars(csv_path, min_duration=1.0, max_duration=60.0)
+            self.assertLess(df_clean.height, 120)
+            self.assertGreater(len(log), 4)
+
+    def test_parameterized_models_mad_and_diaporama(self):
+        df = _make_synthetic_taxi_df(150)
+        samp = sample_dataset(df, n_samples=50, method="stratified", strata_col="VendorID")
+        mad = compute_sampling_fidelity_mad(df, samp)
+        self.assertIn("mad_hours_pct", mad)
+        self.assertIn("zones_coverage_pct", mad)
+
+        reg_m = get_regression_models(custom_params={"ridge_alpha": 5.0, "svr_kernel": "rbf", "dt_max_depth": 4})
+        self.assertAlmostEqual(reg_m["Ridge (L2)"].alpha, 5.0)
+        self.assertEqual(reg_m["Arbre de Régression"].max_depth, 4)
+
+        clf_m = get_classification_models(custom_params={"lr_c": 2.5, "knn_neighbors": 9})
+        self.assertAlmostEqual(clf_m["Logistic Regression"].C, 2.5)
+        self.assertEqual(clf_m["k-NN"].n_neighbors, 9)
+
+        html_deck = build_html_diaporama_deck(
+            [{"badge": "SLIDE 1", "title": "Taxis de New York", "subtitle": "Problématique", "bullets": ["Obj 1"], "kpis": []}]
+        )
+        self.assertIn("Taxis de New York", html_deck)
 
 
 if __name__ == "__main__":

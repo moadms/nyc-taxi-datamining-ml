@@ -1,6 +1,10 @@
 {
+  "file_name": "yellow_tripdata_2025-01 (1).parquet",
+  "file_size_mb": 56.42,
+  "dominant_month": "2025-01",
   "n_rows": 3475226,
   "n_cols": 20,
+  "n_zones_pu": 261,
   "columns": [
     "VendorID",
     "tpep_pickup_datetime",
@@ -96,10 +100,14 @@
   "dropoff_max": "2025-02-01 23:44:11",
   "anomalies": {
     "out_of_month_pickup": 22,
+    "negative_duration": 124,
+    "zero_duration": 1927,
     "non_positive_duration": 2051,
     "extreme_duration_gt180": 1377,
     "non_positive_distance": 90893,
     "extreme_distance_gt100": 162,
+    "extreme_speed_gt80": 982,
+    "extreme_speed_gt100": 899,
     "non_positive_fare": 145516,
     "extreme_fare_gt500": 55,
     "negative_tip": 124,
@@ -125,6 +133,394 @@
     "Unicité": 100.0,
     "Actualité": 100.0
   },
+  "variable_roles": [
+    {
+      "Colonne": "VendorID",
+      "Type Polars": "Int32",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "tpep_pickup_datetime",
+      "Type Polars": "Datetime(time_unit='us', time_zone=None)",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Horodatage → calcule duration_min"
+    },
+    {
+      "Colonne": "tpep_dropoff_datetime",
+      "Type Polars": "Datetime(time_unit='us', time_zone=None)",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Horodatage → calcule duration_min"
+    },
+    {
+      "Colonne": "passenger_count",
+      "Type Polars": "Int64",
+      "Manquants (%)": 15.54,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "trip_distance",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "RatecodeID",
+      "Type Polars": "Int64",
+      "Manquants (%)": 15.54,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "store_and_fwd_flag",
+      "Type Polars": "String",
+      "Manquants (%)": 15.54,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "PULocationID",
+      "Type Polars": "Int32",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Zone / Cluster géo (Analyse)"
+    },
+    {
+      "Colonne": "DOLocationID",
+      "Type Polars": "Int32",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Zone / Cluster géo (Analyse)"
+    },
+    {
+      "Colonne": "payment_type",
+      "Type Polars": "Int64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "fare_amount",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Tarif / Exclue en pré-trajet (Anti-fuite)"
+    },
+    {
+      "Colonne": "extra",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "mta_tax",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "tip_amount",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Tarif / Exclue en pré-trajet (Anti-fuite)"
+    },
+    {
+      "Colonne": "tolls_amount",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "improvement_surcharge",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "total_amount",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Tarif / Exclue en pré-trajet (Anti-fuite)"
+    },
+    {
+      "Colonne": "congestion_surcharge",
+      "Type Polars": "Float64",
+      "Manquants (%)": 15.54,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "Airport_fee",
+      "Type Polars": "Float64",
+      "Manquants (%)": 15.54,
+      "Rôle KDD": "Variable d'analyse (X)"
+    },
+    {
+      "Colonne": "cbd_congestion_fee",
+      "Type Polars": "Float64",
+      "Manquants (%)": 0.0,
+      "Rôle KDD": "Variable d'analyse (X)"
+    }
+  ],
+  "preview_rows": [
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:18:38",
+      "tpep_dropoff_datetime": "2025-01-01 00:26:59",
+      "passenger_count": "1",
+      "trip_distance": "1.6",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "229",
+      "DOLocationID": "237",
+      "payment_type": "1",
+      "fare_amount": "10.0",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "3.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "18.0",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:32:40",
+      "tpep_dropoff_datetime": "2025-01-01 00:35:13",
+      "passenger_count": "1",
+      "trip_distance": "0.5",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "236",
+      "DOLocationID": "237",
+      "payment_type": "1",
+      "fare_amount": "5.1",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "2.02",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "12.12",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:44:04",
+      "tpep_dropoff_datetime": "2025-01-01 00:46:01",
+      "passenger_count": "1",
+      "trip_distance": "0.6",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "141",
+      "DOLocationID": "141",
+      "payment_type": "1",
+      "fare_amount": "5.1",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "2.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "12.1",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:14:27",
+      "tpep_dropoff_datetime": "2025-01-01 00:20:01",
+      "passenger_count": "3",
+      "trip_distance": "0.52",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "244",
+      "DOLocationID": "244",
+      "payment_type": "2",
+      "fare_amount": "7.2",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "0.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "9.7",
+      "congestion_surcharge": "0.0",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:21:34",
+      "tpep_dropoff_datetime": "2025-01-01 00:25:06",
+      "passenger_count": "3",
+      "trip_distance": "0.66",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "244",
+      "DOLocationID": "116",
+      "payment_type": "2",
+      "fare_amount": "5.8",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "0.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "8.3",
+      "congestion_surcharge": "0.0",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:48:24",
+      "tpep_dropoff_datetime": "2025-01-01 01:08:26",
+      "passenger_count": "2",
+      "trip_distance": "2.63",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "239",
+      "DOLocationID": "68",
+      "payment_type": "2",
+      "fare_amount": "19.1",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "0.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "24.1",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:14:47",
+      "tpep_dropoff_datetime": "2025-01-01 00:16:15",
+      "passenger_count": "0",
+      "trip_distance": "0.4",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "170",
+      "DOLocationID": "170",
+      "payment_type": "1",
+      "fare_amount": "4.4",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "2.35",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "11.75",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:39:27",
+      "tpep_dropoff_datetime": "2025-01-01 00:51:51",
+      "passenger_count": "0",
+      "trip_distance": "1.6",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "234",
+      "DOLocationID": "148",
+      "payment_type": "1",
+      "fare_amount": "12.1",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "2.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "19.1",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "1",
+      "tpep_pickup_datetime": "2025-01-01 00:53:43",
+      "tpep_dropoff_datetime": "2025-01-01 01:13:23",
+      "passenger_count": "0",
+      "trip_distance": "2.8",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "148",
+      "DOLocationID": "170",
+      "payment_type": "1",
+      "fare_amount": "19.1",
+      "extra": "3.5",
+      "mta_tax": "0.5",
+      "tip_amount": "3.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "27.1",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:00:02",
+      "tpep_dropoff_datetime": "2025-01-01 00:09:36",
+      "passenger_count": "1",
+      "trip_distance": "1.71",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "237",
+      "DOLocationID": "262",
+      "payment_type": "2",
+      "fare_amount": "11.4",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "0.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "16.4",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:20:28",
+      "tpep_dropoff_datetime": "2025-01-01 00:28:04",
+      "passenger_count": "1",
+      "trip_distance": "2.29",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "237",
+      "DOLocationID": "75",
+      "payment_type": "2",
+      "fare_amount": "11.4",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "0.0",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "16.4",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    },
+    {
+      "VendorID": "2",
+      "tpep_pickup_datetime": "2025-01-01 00:33:58",
+      "tpep_dropoff_datetime": "2025-01-01 00:37:23",
+      "passenger_count": "1",
+      "trip_distance": "0.56",
+      "RatecodeID": "1",
+      "store_and_fwd_flag": "N",
+      "PULocationID": "263",
+      "DOLocationID": "236",
+      "payment_type": "1",
+      "fare_amount": "5.8",
+      "extra": "1.0",
+      "mta_tax": "0.5",
+      "tip_amount": "2.16",
+      "tolls_amount": "0.0",
+      "improvement_surcharge": "1.0",
+      "total_amount": "12.96",
+      "congestion_surcharge": "2.5",
+      "Airport_fee": "0.0",
+      "cbd_congestion_fee": "0.0"
+    }
+  ],
   "contract": {
     "contract_valid": true,
     "n_expected": 20,
@@ -253,37 +649,5 @@
         "conforme": true
       }
     ]
-  },
-  "cleaning_audit_log": [
-    {
-      "etape": "0. Chargement brut Parquet",
-      "lignes_restantes": 3475226,
-      "supprimees": 0
-    },
-    {
-      "etape": "1. Suppression doublons exacts",
-      "lignes_restantes": 3475226,
-      "supprimees": 0
-    },
-    {
-      "etape": "2. Règle temporelle (Janvier 2025 & durée ∈ ]1, 180] min)",
-      "lignes_restantes": 3433356,
-      "supprimees": 41870
-    },
-    {
-      "etape": "3. Règles domaine physique/financier (distances/tarifs cohérents)",
-      "lignes_restantes": 3241306,
-      "supprimees": 192050
-    },
-    {
-      "etape": "4. Cohérence vitesse moyenne (0.5 < speed_mph ≤ 80 mph)",
-      "lignes_restantes": 3232342,
-      "supprimees": 8964
-    },
-    {
-      "etape": "5. Conversion codes sentinelles (Ratecode=99, passagers=0) → NaN",
-      "lignes_restantes": 3232342,
-      "supprimees": 0
-    }
-  ]
+  }
 }

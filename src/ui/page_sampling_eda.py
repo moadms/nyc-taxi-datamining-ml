@@ -1,8 +1,6 @@
-"""Step 2: Chapter 3 Probabilistic Sampling & Univariate / Bivariate EDA + Statistical Tests."""
+"""Step 3: Parameterized Probabilistic Sampling (Ch. 03) + Justification Metrics (MAD) & EDA."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,262 +8,170 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 from scipy import stats
-from sklearn.model_selection import train_test_split
 
-from src.config import FEATURE_SETS, PAYMENT_LABELS, RATECODE_LABELS, VENDOR_LABELS
-from src.data_engineering import compare_sampling_methods, load_clean_polars, sample_clean_polars
-from src.feature_engineering import build_trip_features, prepare_modeling_data
-from src.ui.styles import render_section
+from src.data_engineering import (
+    compare_sampling_methods,
+    compute_sampling_fidelity_mad,
+    load_clean_polars,
+    sample_clean_polars,
+)
+from src.feature_engineering import build_trip_features
+from src.ui.styles import (
+    PAGE_OPTIONS,
+    invalidate_from_step,
+    render_section,
+    render_step_problem_and_defs,
+    render_validation_gate,
+    require_step_gate,
+)
 from src.visualizations import (
     plot_correlation_heatmap,
     plot_distribution_with_box,
     plot_qq_normality,
-    plot_sampling_comparison,
+    plot_sampling_mad_bars,
 )
 
 
-def _clear_downstream_state() -> None:
-    for key in [
-        "X_train_proc",
-        "X_test_proc",
-        "preprocessor",
-        "feature_names_proc",
-        "balancing_method",
-        "balancing_benchmark",
-        "selection_method",
-        "selection_summary",
-        "suite_results",
-    ]:
-        st.session_state.pop(key, None)
+def render_sampling_eda_page(parquet_path=None) -> None:
+    render_section("🎲 Étape 3 : Échantillonnage Justifié (Ch. 03) & Exploration (EDA)")
 
-
-def render_sampling_eda_page(parquet_path: Path | None) -> None:
-    render_section("🎲 Étape 2 : Échantillonnage Probabiliste (Ch. 3) & EDA Statistique")
-
-    if parquet_path is None:
-        st.error("❌ Dataset Parquet introuvable. Placez `yellow_tripdata_2025-01 (1).parquet` dans `data/` ou `Downloads/`.")
+    if not require_step_gate(2, "Étape 3 · Échantillonnage Justifié"):
         return
 
-    task_key = st.selectbox(
-        "🎯 Choisir la tâche Data Mining (Chapitres 4 & 5) :",
-        options=list(FEATURE_SETS.keys()),
-        index=list(FEATURE_SETS.keys()).index(st.session_state.get("task_key", "classification_high_tip")),
-        format_func=lambda k: f"{FEATURE_SETS[k]['title']} [{FEATURE_SETS[k]['task_type'].upper()}]",
+    render_step_problem_and_defs(
+        "Avec plusieurs millions de trajets, certains algorithmes (k-NN, SVR, Random Forest) deviennent lents ou saturent la RAM. "
+        "Il faut réduire la taille tout en prouvant statistiquement (MAD) que les rythmes horaires et journaliers sont préservés.",
+        section_key="sampling",
     )
-    cfg = FEATURE_SETS[task_key]
-    st.info(f"**{cfg['title']}** — {cfg['description']}")
 
-    c1, c2, c3, c4 = st.columns(4)
+    clean_stats = st.session_state["clean_stats"]
+    clean_params = st.session_state["clean_params"]
+    data_path = st.session_state["active_data_path"]
+    n_clean = max(100, int(clean_stats["n_clean"]))
+
+    c1, c2, c3 = st.columns(3)
     with c1:
         samp_method = st.selectbox(
-            "Échantillonnage (Ch. 3)",
+            "Méthode d'échantillonnage (Chapitre 03) :",
             options=["stratified", "simple_random", "systematic", "cluster"],
             format_func=lambda m: {
-                "stratified": "Stratifié Proportionnel",
+                "stratified": "Stratifié Proportionnel (Heure × Jour — Recommandé)",
                 "simple_random": "Aléatoire Simple",
-                "systematic": "Systématique (k = N/n)",
+                "systematic": "Systématique (k = N / n)",
                 "cluster": "Par Grappes (PULocationID)",
             }[m],
+            key="samp_method_sel",
         )
     with c2:
-        sample_size = st.slider("Taille échantillon", min_value=5000, max_value=80000, value=30000, step=5000)
-    with c3:
-        split_mode = st.selectbox(
-            "Protocole Split Train/Test",
-            options=["random", "chronological"],
-            format_func=lambda s: "Aléatoire (Stratifié)" if s == "random" else "Chronologique (J1–24 / J25–31)",
+        max_n = min(150000, n_clean)
+        min_n = min(2000, max_n)
+        default_n = min(30000, max_n)
+        step_n = 5000 if max_n > 10000 else 500
+        sample_size = st.slider(
+            "Taille de l'échantillon (n) :",
+            min_value=min_n,
+            max_value=max_n,
+            value=default_n,
+            step=max(100, step_n),
         )
-    with c4:
-        test_ratio = st.slider("Part Test", min_value=0.15, max_value=0.30, value=0.20, step=0.05)
+    with c3:
+        random_seed = int(st.number_input("Graine aléatoire (random_state)", min_value=0, max_value=9999, value=42, step=1))
 
-    if st.button("🚀 Extraire l'échantillon & Séparer Train / Test (Anti-Fuite)", type="primary", width="stretch"):
-        with st.spinner("Chargement déterministe, échantillonnage probabiliste et séparation Train/Test..."):
-            df_pl, audit_log = load_clean_polars(
-                parquet_path, filter_credit_card=cfg.get("filter_credit_card", False)
-            )
-            if task_key == "classification_high_tip":
-                strata_expr = (pl.col("tip_amount") >= 10.0).cast(pl.Int8)
-            elif task_key == "classification_zero_tip":
-                strata_expr = (pl.col("tip_amount") == 0.0).cast(pl.Int8)
-            elif task_key in ("regression_duration_pretrip", "regression_duration_posttrip"):
+    curr_cfg = {"method": samp_method, "sample_size": int(sample_size), "random_state": random_seed}
+    if st.session_state.get("sampling_config") and st.session_state["sampling_config"] != curr_cfg:
+        invalidate_from_step(3)
+        st.info("ℹ️ Configuration modifiée : cliquez sur « Extraire & Justifier » pour mettre à jour.")
+
+    if st.button("🎲 Extraire l'Échantillon & Comparer les 4 Méthodes (MAD)", type="primary", width="stretch"):
+        with st.spinner("Extraction Polars & calcul des écarts MAD par rapport à la population..."):
+            df_pl, _ = load_clean_polars(data_path, filter_credit_card=False, **clean_params)
+
+            if "tpep_pickup_datetime" in df_pl.columns:
                 strata_expr = (
                     pl.col("tpep_pickup_datetime").dt.hour().cast(pl.Int16) * 7
                     + pl.col("tpep_pickup_datetime").dt.weekday().cast(pl.Int16)
                 )
-            else:
+            elif "VendorID" in df_pl.columns:
                 strata_expr = pl.col("VendorID")
+            else:
+                strata_expr = None
 
             df_sample = sample_clean_polars(
                 df_pl,
-                n_samples=sample_size,
+                n_samples=int(sample_size),
                 method=samp_method,
                 strata_expr=strata_expr,
                 cluster_col="PULocationID",
-                random_state=42,
+                random_state=random_seed,
             )
-            comp_pop_sub = df_pl.sample(n=min(100000, df_pl.height), seed=42).to_pandas()
+            pop_ref = df_pl.sample(n=min(100000, df_pl.height), seed=random_seed).to_pandas()
             del df_pl
 
-            if task_key == "classification_high_tip":
-                pop_target = (comp_pop_sub["tip_amount"] >= 10.0).astype(np.int8)
-            elif task_key == "classification_zero_tip":
-                pop_target = (comp_pop_sub["tip_amount"] == 0.0).astype(np.int8)
-            else:
-                pop_target = comp_pop_sub[cfg["target_col"]]
-            comp_df = compare_sampling_methods(comp_pop_sub, pop_target, n_samples=min(15000, sample_size))
+            target_col = "duration_min" if "duration_min" in pop_ref.columns else pop_ref.columns[0]
+            comp_df = compare_sampling_methods(
+                pop_ref,
+                pop_ref[target_col],
+                n_samples=min(15000, int(sample_size)),
+                random_state=random_seed,
+            )
+            mad_selected = compute_sampling_fidelity_mad(pop_ref, df_sample, pu_col="PULocationID")
 
-            X, y, _ = prepare_modeling_data(df_sample, task_key=task_key)
+            invalidate_from_step(3)
+            st.session_state["df_sample"] = build_trip_features(df_sample)
+            st.session_state["sampling_comparison"] = comp_df
+            st.session_state["sampling_mad"] = mad_selected
+            st.session_state["sampling_config"] = curr_cfg
+            st.success(
+                f"✅ Échantillon de **{len(df_sample):,}** trajets extrait ({len(df_sample)/n_clean*100:.2f}% de la base nettoyée)."
+            )
 
-            if split_mode == "chronological" and "pickup_day" in X.columns:
-                train_mask = X["pickup_day"] <= 24
-                X_train, X_test = X[train_mask].copy(), X[~train_mask].copy()
-                y_train, y_test = y[train_mask].copy(), y[~train_mask].copy()
-            else:
-                stratify_arg = y if cfg["task_type"] == "classification" else None
-                X_train, X_test, y_train, y_test = train_test_split(
-                    X, y, test_size=test_ratio, stratify=stratify_arg, random_state=42
+    df_sample = st.session_state.get("df_sample")
+    comp_df = st.session_state.get("sampling_comparison")
+    mad_sel = st.session_state.get("sampling_mad")
+
+    if df_sample is not None and comp_df is not None:
+        if mad_sel:
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Échantillon Extrait", f"{len(df_sample):,}", f"{len(df_sample)/n_clean*100:.2f}% population")
+            k2.metric("MAD Heures (pts %)", f"{mad_sel['mad_hours_pct']:.4f}")
+            k3.metric("MAD Jours (pts %)", f"{mad_sel['mad_days_pct']:.4f}")
+            k4.metric("Zones Couvertes", f"{mad_sel['n_zones_sample']} / {mad_sel['n_zones_pop']}", f"{mad_sel['zones_coverage_pct']}%")
+
+        t_just, t_eda, t_corr = st.tabs(
+            ["📏 Justification Statistique (Ch. 3)", "📊 Distribution Durée & Cycles Horaires", "🔗 Corrélations & Normalité"]
+        )
+        with t_just:
+            st.plotly_chart(plot_sampling_mad_bars(comp_df), width="stretch")
+            st.dataframe(comp_df, width="stretch", hide_index=True)
+            st.warning(
+                "💡 **Limite méthodologique importante :** L'échantillon peut omettre certaines zones très rares (< 10 courses). "
+                "C'est pourquoi notre **Clustering des zones (Étape 5)** permettra d'analyser la **base nettoyée complète** !"
+            )
+
+        with t_eda:
+            num_choices = [c for c in ["duration_min", "trip_distance", "speed_mph", "fare_amount", "pickup_hour"] if c in df_sample.columns]
+            col_pick = st.selectbox("Variable à explorer :", num_choices, index=0)
+            st.plotly_chart(plot_distribution_with_box(df_sample, col_pick), width="stretch")
+            if {"pickup_hour", "duration_min"}.issubset(df_sample.columns):
+                by_h = df_sample.groupby("pickup_hour", as_index=False)["duration_min"].agg(["count", "mean", "median"]).reset_index(drop=True) if False else df_sample.groupby("pickup_hour", as_index=False).agg(Nb_Courses=("duration_min", "count"), Duree_Moy=("duration_min", "mean"))
+                st.plotly_chart(
+                    px.line(by_h, x="pickup_hour", y="Duree_Moy", markers=True, title="Durée Moyenne des Trajets selon l'Heure (Échantillon)"),
+                    width="stretch",
                 )
 
-            _clear_downstream_state()
-            st.session_state["task_key"] = task_key
-            st.session_state["df_sample"] = build_trip_features(df_sample)
-            st.session_state["X"] = X
-            st.session_state["y"] = y
-            st.session_state["X_train"] = X_train
-            st.session_state["X_test"] = X_test
-            st.session_state["y_train"] = y_train
-            st.session_state["y_test"] = y_test
-            st.session_state["sampling_comparison"] = comp_df
-            st.session_state["cleaning_audit_log"] = audit_log
-            st.success(
-                f"✅ Échantillon prêt ({len(df_sample):,} trajets) | "
-                f"X_train: {X_train.shape[0]:,} | X_test: {X_test.shape[0]:,} (isolé jusqu'à l'évaluation finale !)"
-            )
+        with t_corr:
+            num_cols = [c for c in ["duration_min", "trip_distance", "speed_mph", "fare_amount", "pickup_hour", "pickup_dayofweek", "is_weekend", "is_rush_hour", "is_airport_zone"] if c in df_sample.columns]
+            method = st.radio("Corrélation :", ["pearson", "spearman"], horizontal=True, key="eda_corr_method")
+            st.plotly_chart(plot_correlation_heatmap(df_sample[num_cols], method=method), width="stretch")
+            col_qq = st.selectbox("Q-Q Plot & Skewness pour :", num_cols, index=0)
+            st.plotly_chart(plot_qq_normality(df_sample[col_qq], col_qq), width="stretch")
+            sk = float(pd.to_numeric(df_sample[col_qq], errors="coerce").skew())
+            st.caption(f"Skewness = `{sk:.2f}` | Asymétrie positive fréquente sur durées et distances → transformation ou arbres utiles.")
 
-    if "df_sample" not in st.session_state:
-        st.info("👆 Cliquez sur le bouton ci-dessus pour générer l'échantillon de travail et activer l'EDA interactive.")
-        return
-
-    df_s = st.session_state["df_sample"]
-    X_tr = st.session_state["X_train"]
-    y_tr = st.session_state["y_train"]
-    y_te = st.session_state["y_test"]
-    active_cfg = FEATURE_SETS[st.session_state["task_key"]]
-
-    tab1, tab2, tab3 = st.tabs(["⚖️ Représentativité Échantillonnage", "📊 Analyse Univariée", "🔗 Analyse Bivariée & Tests Stats"])
-
-    with tab1:
-        k1, k2, k3 = st.columns(3)
-        k1.metric("Échantillon Total", f"{len(df_s):,}")
-        k2.metric("Train (80%)", f"{len(X_tr):,}", f"Pos: {y_tr.mean()*100:.2f}%" if active_cfg["task_type"] == "classification" else f"Moy: ${y_tr.mean():.2f}")
-        k3.metric("Test (20%)", f"{len(y_te):,}", f"Pos: {y_te.mean()*100:.2f}%" if active_cfg["task_type"] == "classification" else f"Moy: ${y_te.mean():.2f}")
-
-        if "sampling_comparison" in st.session_state:
-            comp_df = st.session_state["sampling_comparison"]
-            st.plotly_chart(plot_sampling_comparison(comp_df), width="stretch")
-            st.dataframe(comp_df, width="stretch", hide_index=True)
-
-    with tab2:
-        num_cols = [c for c in ["trip_distance", "duration_min", "speed_mph", "fare_amount", "tip_amount", "total_amount", "passenger_count", "extra", "tolls_amount"] if c in df_s.columns]
-        sel_col = st.selectbox("Variable numérique à explorer :", num_cols)
-
-        df_plot = df_s.copy()
-        if active_cfg["task_type"] == "classification":
-            df_plot["_target_label"] = np.where(st.session_state["y"].values == 1, active_cfg["positive_label"], active_cfg["negative_label"])
-            color_c = "_target_label"
-        else:
-            color_c = None
-
-        c_left, c_right = st.columns(2)
-        with c_left:
-            st.plotly_chart(plot_distribution_with_box(df_plot, sel_col, color_col=color_c), width="stretch")
-        with c_right:
-            st.plotly_chart(plot_qq_normality(df_s[sel_col], sel_col), width="stretch")
-
-        desc = df_s[num_cols].describe().T
-        desc["skewness"] = df_s[num_cols].skew()
-        desc["kurtosis"] = df_s[num_cols].kurtosis()
-        st.dataframe(desc.round(3), width="stretch")
-
-        st.markdown("#### Répartition des Variables Catégorielles")
-        cat_pick = st.selectbox("Variable catégorielle :", ["VendorID", "RatecodeID", "payment_type", "pickup_hour"])
-        vc = df_s[cat_pick].value_counts(dropna=False).reset_index()
-        vc.columns = [cat_pick, "Effectif"]
-        if cat_pick == "VendorID":
-            vc["Libellé"] = vc[cat_pick].astype(str).map(lambda x: VENDOR_LABELS.get(int(float(x)), x) if x != "nan" else "NaN")
-        elif cat_pick == "RatecodeID":
-            vc["Libellé"] = vc[cat_pick].astype(str).map(lambda x: RATECODE_LABELS.get(int(float(x)), x) if x not in ("nan", "<NA>", "None") else "NaN (Flex Fare)")
-        elif cat_pick == "payment_type":
-            vc["Libellé"] = vc[cat_pick].astype(str).map(lambda x: PAYMENT_LABELS.get(int(float(x)), x))
-        else:
-            vc["Libellé"] = vc[cat_pick].astype(str)
-        st.plotly_chart(px.bar(vc, x="Libellé", y="Effectif", text="Effectif", color_discrete_sequence=["#1B5E20"]), width="stretch")
-
-    with tab3:
-        st.markdown("#### Matrice de Corrélation (Variables Numériques)")
-        corr_method = st.radio("Méthode :", ["pearson", "spearman"], horizontal=True)
-        corr_cols = [c for c in ["trip_distance", "duration_min", "speed_mph", "fare_amount", "tip_amount", "total_amount", "tolls_amount", "Airport_fee", "cbd_congestion_fee", "pickup_hour"] if c in df_s.columns]
-        st.plotly_chart(plot_correlation_heatmap(df_s[corr_cols], method=corr_method), width="stretch")
-
-        st.markdown("#### Tests d'Hypothèses Statistiques vs Variable Cible")
-        y_series = st.session_state["y"]
-        if active_cfg["task_type"] == "classification":
-            test_rows = []
-            for col in ["trip_distance", "duration_min", "speed_mph", "tolls_amount", "Airport_fee", "cbd_congestion_fee"]:
-                if col not in df_s.columns:
-                    continue
-                g0 = df_s.loc[y_series == 0, col].dropna()
-                g1 = df_s.loc[y_series == 1, col].dropna()
-                if len(g0) > 5 and len(g1) > 5:
-                    stat, pval = stats.mannwhitneyu(g0, g1, alternative="two-sided")
-                    test_rows.append(
-                        {
-                            "Variable": col,
-                            "Test": "Mann-Whitney U",
-                            "Médiane Classe 0": f"{float(g0.median()):.3f}",
-                            "Médiane Classe 1": f"{float(g1.median()):.3f}",
-                            "Statistique": f"{float(stat):.1f}",
-                            "p-value": f"{pval:.2e}",
-                            "Significatif (α=0.05)": "✅ Oui" if pval < 0.05 else "❌ Non",
-                        }
-                    )
-            for ccol in ["VendorID", "is_weekend", "is_airport_zone", "has_tolls"]:
-                if ccol in df_s.columns:
-                    ct = pd.crosstab(df_s[ccol].fillna("NaN"), y_series)
-                    if ct.shape[0] > 1 and ct.shape[1] > 1:
-                        chi2, pval, _, _ = stats.chi2_contingency(ct)
-                        test_rows.append(
-                            {
-                                "Variable": ccol,
-                                "Test": "Chi² d'indépendance",
-                                "Médiane Classe 0": "-",
-                                "Médiane Classe 1": "-",
-                                "Statistique": f"{float(chi2):.2f}",
-                                "p-value": f"{pval:.2e}",
-                                "Significatif (α=0.05)": "✅ Oui" if pval < 0.05 else "❌ Non",
-                            }
-                        )
-            st.dataframe(pd.DataFrame(test_rows), width="stretch", hide_index=True)
-
-            hourly = df_s.assign(_y=y_series.values).groupby("pickup_hour")["_y"].mean().reset_index()
-            hourly["Taux (%)"] = hourly["_y"] * 100
-            st.plotly_chart(
-                px.line(hourly, x="pickup_hour", y="Taux (%)", markers=True, title=f"Évolution Horaire : {active_cfg['positive_label']} (%)"),
-                width="stretch",
-            )
-        else:
-            target_col_reg = active_cfg.get("target_col", "fare_amount")
-            unit_reg = active_cfg.get("target_unit", "$")
-            fig_sc = px.scatter(
-                df_s.sample(min(3000, len(df_s)), random_state=42),
-                x="trip_distance",
-                y=target_col_reg,
-                color="is_airport_zone",
-                title=f"Relation trip_distance vs {target_col_reg} ({unit_reg})",
-            )
-            st.plotly_chart(fig_sc, width="stretch")
-            hourly_reg = df_s.groupby("pickup_hour")[target_col_reg].mean().reset_index()
-            st.plotly_chart(
-                px.line(hourly_reg, x="pickup_hour", y=target_col_reg, markers=True, title=f"Profil Horaire Moyen : {target_col_reg} ({unit_reg})"),
-                width="stretch",
-            )
+    render_validation_gate(
+        step_num=3,
+        next_page_label=PAGE_OPTIONS[5],
+        ready=df_sample is not None,
+        missing_msg="Cliquez sur « Extraire l'Échantillon & Comparer les 4 Méthodes (MAD) ».",
+        summary_text=f"Échantillon de {len(df_sample):,} trajets justifié par MAD." if df_sample is not None else "",
+    )

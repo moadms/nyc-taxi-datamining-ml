@@ -1,45 +1,44 @@
-# 🚕 NYC Yellow Taxi 2025 — Studio Professionnel de Data Mining, Prétraitement & ML
+# 🚕 Taxis de New York — Équipe 10 · Binôme (MOUSSAOUI MOAD & BENASSOU NOUSAIRE)
 
-Application modulaire de **Data Mining & Machine Learning** appliquée au jeu de données **NYC Yellow Taxi Trip Data (Janvier 2025 — 3 475 226 trajets)**, construite selon le processus **KDD (Chapitres 01–05)** et les bonnes pratiques **Data Engineering** et **Data Science** (sans ACP/ACM/AFD).
+- **Module** : Data Mining (`5IIRK-DDSI G3 · 2026-2027`) — Encadrant : **Pr. Hiba El Balbali**
+- **Sujet** : Taxis de New York
+- **Problématique** : *« Quelles zones de la ville ont des profils horaires de courses similaires, et de quoi dépend la durée d'un trajet ? La masse de données impose un échantillonnage soigneusement justifié. »*
+- **Descriptif** : Échantillonner les courses de taxis NYC, regrouper les zones par profil horaire et modéliser la durée d'un trajet.
 
 ---
 
-## 🎯 Objectifs & Architecture
+## 🎯 Architecture Séquentielle & Fonctionnalités Clés
 
-1. **Data Engineering** :
-   - Lecture colonnaire haute performance via **Polars & PyArrow** sur `yellow_tripdata_2025-01 (1).parquet`.
-   - Validation du **Contrat de Schéma** (`EXPECTED_SCHEMA`) et audit des **6 Dimensions de Qualité** (Exactitude, Complétude, Cohérence, Unicité, Validité, Actualité).
-   - Détection du pattern **MNAR structurel** (`540 149` lignes `payment_type == 0` Flex Fare).
-   - Nettoyage déterministe traçable avec journal de lignage (`cleaning_audit_log`).
+L'application Streamlit suit un **workflow KDD strict et paramétrable** : chaque étape diagnostique les données, présente des **définitions courtes et accessibles du cours**, laisse choisir outils/hyperparamètres et **exige la validation de l'étape précédente** avant d'ouvrir la suivante.
 
-2. **Prétraitement & Pipeline Anti-Data Leakage (Chapitre 02)** :
-   - Séparation stratifiée **Train / Test (80% / 20%) AVANT** toute statistique.
-   - `ColumnTransformer` ajusté uniquement sur `X_train` :
-     - `IQROutlierCapper` (bornes IQR apprises sur Train)
-     - `SimpleImputer` (médiane / modalité la plus fréquente)
-     - `ZoneFrequencyEncoder` (encodage fréquentiel des zones appris sur Train)
-     - `TargetEncoder` (encodage cible *out-of-fold* sans fuite sur `PULocationID`, `DOLocationID`, `pu_do_pair`)
-     - `OneHotEncoder(handle_unknown="ignore")`
-     - `StandardScaler` / `MinMaxScaler` / `RobustScaler` + Transformations Skewness (`Yeo-Johnson`, `Quantile`).
-   - Sélection de variables multi-familles : **Filtres** (Variance, Corrélation, Information Mutuelle, ANOVA F), **Wrapper** (`RFE`), **Embarquées** (`Lasso L1`, `Random Forest`).
+0. **🎬 Mode Diaporama Soutenance & Accueil** :
+   - Démarre systématiquement par **Équipe 10 → Sujet → Problématique → Objectifs → Étapes KDD**.
+   - Support de présentation interactif intégré + export HTML autonome (`diaporama_equipe10_nyc_taxi.html`) + **téléchargement/installation directe du Notebook Google Colab (`.ipynb`)**.
 
-3. **Échantillonnage & Équilibrage des Classes Déséquilibrées (Chapitre 03)** :
-   - 4 méthodes d'échantillonnage probabiliste : **Aléatoire simple**, **Systématique ($k=N/n$)**, **Stratifié proportionnel**, **Par grappes (`PULocationID`)**.
-   - **12+ stratégies d'équilibrage appliquées uniquement sur `X_train`** via `imblearn.pipeline.Pipeline` :
-     - *Over-sampling* : `SMOTE`, `ADASYN`, `Borderline-SMOTE`, `SVM-SMOTE`, `KMeans-SMOTE`, `RandomOverSampler`
-     - *Under-sampling* : `RandomUnderSampler`, `TomekLinks`, `ENN`, `NearMiss-1`
-     - *Hybrides* : `SMOTE+Tomek`, `SMOTE+ENN`
+1. **📥 Étape 1 — Collecte, Upload & Audit Problèmes** :
+   - Upload utilisateur de fichiers `.parquet` ou `.csv` (jusqu'à 500 Mo) + upload optionnel `taxi_zone_lookup.csv` (ou fichier local).
+   - Audit Polars complet sur les **6 dimensions qualité**, rôles des variables, doublons, anomalies et pattern structurel **MNAR (`payment_type == 0`)**.
 
-4. **Modélisation Classification (Ch. 4) & Régression (Ch. 5) + Entraînement Google Colab** :
-   - **Tâches Classification Déséquilibrées** :
-     - `classification_high_tip` : Pourboire généreux (`tip_amount ≥ 10 $`, ~7.4% positifs)
-     - `classification_zero_tip` : Absence de pourboire (`tip_amount = 0 $`, ~5.6% positifs — piège de l'Accuracy)
-   - **Tâches Régression** :
-     - `regression_fare` : Prédiction du montant compteur (`fare_amount` en $)
-     - `regression_duration_pretrip` : Prédiction de la durée de trajet **au départ** (`duration_min` en min — sans `trip_distance`, `speed_mph` ni tarifs)
-     - `regression_duration_posttrip` : Prédiction de la durée de trajet **a posteriori** (`duration_min` en min — avec `trip_distance`)
-   - **Modèles** : Logistic Regression, Decision Tree, Random Forest, k-NN, Naive Bayes, SVM (`LinearSVC`), HistGradientBoosting, Gradient Boosting, XGBoost (Colab/optionnel), ainsi que LinearRegression, Ridge, Lasso, DecisionTreeRegressor, RandomForestRegressor, KNeighborsRegressor, LinearSVR, HistGradientBoostingRegressor.
-   - **Métriques, Protocoles & Graphes complets** : Matrice de confusion, Accuracy, Balanced Accuracy, Precision, Recall, Specificity, F1-Score, MCC, ROC-AUC, **Precision-Recall AUC (AP)**, optimisation du seuil, diagnostic Train vs Test, Validation Croisée 5-Fold, **Baseline Médiane (`DummyRegressor`)**, **Validation Chronologique (Jours 1–24 Train / Jours 25–31 Test)**, **Permutation Importance**, MAE, MSE, RMSE, R², MAPE et graphiques des résidus.
+2. **🧼 Étape 2 — Diagnostic & Nettoyage Déterministe Paramétrable (Ch. 02)** :
+   - Règles configurables par l'utilisateur : doublons, période dominante, bornes durée (`]1, 180] min`), distance (`]0, 100] mi`), vitesse (`]0.5, 80] mph`), tarifs et codes sentinelles (`Ratecode=99`, `pass=0` → `NaN`).
+
+3. **🎲 Étape 3 — Échantillonnage Justifié (Ch. 03)** :
+   - Choix libre parmi les 4 méthodes probabilistes (**Stratifié `heure × jour`**, **Aléatoire simple**, **Systématique $k=N/n$**, **Par grappes**), taille `n` configurable et justification par l'écart **MAD (Heures, Jours, Couverture Zones)**.
+
+4. **⚙️ Étape 4 — Séparation Anti-Fuite, Prétraitement & Sélection (Ch. 02)** :
+   - Split **Aléatoire** ou **Chronologique (Jours 1–24 / Jours 25–31)** avant toute statistique.
+   - Choix IQR Outliers (Winsorisation vs Suppression sur Train seul), Imputation (`Médiane` / `Moyenne`), Encodage (`TargetEncoder out-of-fold` + `FrequencyEncoder` + `OneHot`), Scaling (`Standard`, `MinMax`, `Robust`), Sélection (`Filtres MI/F`, `Wrapper RFE`, `Embarquée Lasso/RF`).
+
+5. **🗺️ Étape 5 — Clustering des Zones par Profil Horaire 24h (Ch. 06)** :
+   - Construction des profils horaires normalisés sur 24h (`h00..h23`), seuil min de courses configurable, et choix parmi les **4 algorithmes du cours** : **K-Means**, **CAH (Dendrogramme + linkage)**, **DBSCAN (densité + bruit `-1`)**, **GMM (probabiliste + BIC)**.
+   - Courbe du **Coude**, **Silhouette**, **Davies-Bouldin** et test de **stabilité ARI**.
+
+6. **🤖 Étape 6 — Modèles ML Durée de Trajet (Ch. 05 & Ch. 04)** :
+   - Tous les modèles du cours avec hyperparamètres réglables : **Régression Linéaire**, **Ridge (L2)**, **Lasso (L1)**, **Arbre de Régression**, **Random Forest**, **k-NN**, **SVR (linéaire/RBF)** et **HistGradientBoosting** (plus modèles de **Classification Ch. 04** & équilibrage `SMOTE`/`ADASYN`).
+   - Comparaison **Mode Au Départ (zéro fuite)** vs **Mode A Posteriori (+ `trip_distance`)** et **Baseline Médiane**.
+
+7. **🔮 Étape 7 — Validation Finale, Prédiction, Limites & Exports** :
+   - Validation chronologique (J1–24 vs J25–31), **Permutation Importance**, erreur horaire MAE `0h–23h`, simulateur temps réel relié au cluster de zone, lecture critique (établi vs limites), exports Markdown / HTML / Excel / Diaporama HTML & Notebook Colab.
 
 ---
 
@@ -47,48 +46,38 @@ Application modulaire de **Data Mining & Machine Learning** appliquée au jeu de
 
 ```text
 dataminiing/
-├── app.py                                      # Application Streamlit principale
+├── app.py                                      # Point d'entrée Streamlit (workflow verrouillé par étape)
 ├── requirements.txt
-├── .streamlit/config.toml
+├── .streamlit/config.toml                      # Thème EMSI & maxUploadSize = 500 Mo
 ├── notebooks/
-│   └── NYC_Taxi_2025_Colab_Training.ipynb      # Notebook complet pour Google Colab
+│   └── NYC_Taxi_2025_Colab_Training.ipynb      # Notebook Google Colab (téléchargeable depuis le site)
 ├── scripts/
 │   ├── build_colab_notebook.py
-│   └── run_colab_training.py                   # Pipeline d'entraînement complet -> artifacts/
+│   └── run_colab_training.py
 ├── src/
-│   ├── config.py                               # Schémas, dictionnaires, cibles anti-fuite
-│   ├── data_engineering.py                     # Audit Polars, contrat, nettoyage, échantillonnage
+│   ├── config.py                               # PROJECT_META Équipe 10, schémas, cibles, zones TLC
+│   ├── course_catalog.py                       # Fiches synthétiques des techniques & définitions du cours
+│   ├── data_engineering.py                     # Audit dynamique Parquet/CSV, nettoyage paramétrable, MAD
 │   ├── feature_engineering.py                  # Features déterministes temporelles & spatiales
-│   ├── preprocessing.py                        # IQROutlierCapper, ZoneFrequencyEncoder, ColumnTransformer
-│   ├── balancing.py                            # 12+ techniques d'équilibrage & benchmark Train-only
+│   ├── preprocessing.py                        # IQROutlierCapper, ZoneFrequencyEncoder, TargetEncoder
+│   ├── balancing.py                            # 12 techniques d'équilibrage sur Train uniquement
 │   ├── feature_selection.py                    # Filter, Wrapper (RFE), Embedded (L1, RF)
-│   ├── evaluation.py                           # Métriques Classification & Régression + Seuil optimal
-│   ├── modeling.py                             # Pipelines ImbLearn/Sklearn, CV 5-fold, Tuning
-│   ├── visualizations.py                       # Graphiques interactifs Plotly
-│   ├── reporting.py                            # Exports Markdown, HTML, Excel, ZIP Colab
-│   └── ui/                                     # Pages modulaires Streamlit
+│   ├── clustering.py                           # K-Means, CAH, DBSCAN, GMM, Coude, Silhouette, DB, ARI
+│   ├── evaluation.py                           # Métriques Classification & Régression
+│   ├── modeling.py                             # Tous les modèles Ch. 4 & 5 avec hyperparamètres réglables
+│   ├── visualizations.py                       # Graphiques Plotly (MAD, Clustering, Dendrogramme, Résidus)
+│   ├── reporting.py                            # Rapports MD/HTML, Excel, Diaporama HTML, ZIP Colab
+│   └── ui/                                     # Pages modulaires par étape + Diaporama Soutenance
 ├── artifacts/                                  # Modèles .joblib & résumés .json pré-entraînés
 └── tests/
-    └── test_pipeline.py                        # Tests unitaires & tests anti-Data Leakage
+    └── test_pipeline.py                        # Tests unitaires complets & anti-Data Leakage
 ```
 
 ---
 
-## 🚀 Démarrage Rapide
+## 🚀 Lancement
 
-### 1. Entraînement sur Google Colab (ou en local)
-- **Sur Google Colab** : Ouvrez `notebooks/NYC_Taxi_2025_Colab_Training.ipynb`, exécutez toutes les cellules, téléchargez `colab_artifacts.zip`, puis importez-le dans l'application Streamlit (**Étape 6 : Modèles ML & Colab**).
-- **En local** :
-  ```bash
-  python scripts/run_colab_training.py --sample-size 40000 --cv-folds 5
-  ```
-
-### 2. Lancer l'application Streamlit
 ```bash
 streamlit run app.py
-```
-
-### 3. Lancer les tests anti-fuite & qualité
-```bash
 python -m unittest discover -s tests -v
 ```

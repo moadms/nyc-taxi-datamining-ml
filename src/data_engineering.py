@@ -15,9 +15,56 @@ import polars as pl
 from src.config import EXPECTED_SCHEMA
 
 
+def _scan_table(data_path: str | Path) -> pl.LazyFrame:
+    """Create a lazy Polars frame from Parquet or CSV, normalizing datetime columns."""
+    p = Path(data_path)
+    if p.suffix.lower() == ".csv":
+        lf = pl.scan_csv(str(p), try_parse_dates=True, ignore_errors=True)
+    else:
+        lf = pl.scan_parquet(str(p))
+
+    schema = lf.collect_schema()
+    casts = []
+    for dt_col in ("tpep_pickup_datetime", "tpep_dropoff_datetime"):
+        if dt_col in schema and "datetime" not in str(schema[dt_col]).lower():
+            casts.append(pl.col(dt_col).str.to_datetime(strict=False).alias(dt_col))
+    return lf.with_columns(casts) if casts else lf
+
+
+def _read_table(data_path: str | Path) -> pl.DataFrame:
+    """Eagerly load a Parquet or CSV dataset with consistent datetime parsing."""
+    return _scan_table(data_path).collect()
+
+
+def _detect_dominant_month(lf: pl.LazyFrame) -> Tuple[datetime, datetime, str]:
+    """Detect the dominant calendar month in tpep_pickup_datetime (never hardcode Jan 2025)."""
+    schema = lf.collect_schema()
+    if "tpep_pickup_datetime" not in schema:
+        return datetime(2025, 1, 1), datetime(2025, 2, 1), "N/A"
+    ym_df = (
+        lf.select(
+            pl.col("tpep_pickup_datetime").dt.year().alias("y"),
+            pl.col("tpep_pickup_datetime").dt.month().alias("m"),
+        )
+        .drop_nulls()
+        .group_by(["y", "m"])
+        .len()
+        .sort("len", descending=True)
+        .head(1)
+        .collect()
+    )
+    if ym_df.height == 0:
+        return datetime(2025, 1, 1), datetime(2025, 2, 1), "N/A"
+    y = int(ym_df["y"][0])
+    m = int(ym_df["m"][0])
+    start = datetime(y, m, 1)
+    end = datetime(y + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1)
+    return start, end, f"{y:04d}-{m:02d}"
+
+
 def validate_data_contract(parquet_path: str | Path) -> Dict[str, Any]:
-    """Validate file schema against EXPECTED_SCHEMA using lazy Parquet metadata."""
-    lf = pl.scan_parquet(str(parquet_path))
+    """Validate file schema against EXPECTED_SCHEMA using lazy Parquet/CSV metadata."""
+    lf = _scan_table(parquet_path)
     schema = lf.collect_schema()
     found_cols = {name: str(dtype) for name, dtype in schema.items()}
 
@@ -61,146 +108,201 @@ def validate_data_contract(parquet_path: str | Path) -> Dict[str, Any]:
 
 
 def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
-    """Scan all rows in the Parquet file via Polars to compute the 6 quality dimensions."""
-    path_str = str(parquet_path)
-    lf = pl.scan_parquet(path_str)
+    """Scan all rows in the uploaded Parquet/CSV via Polars to compute problems & 6 dimensions."""
+    p = Path(parquet_path)
+    path_str = str(p)
+    lf = _scan_table(path_str)
     schema = lf.collect_schema()
     col_names = list(schema.keys())
+    col_set = set(col_names)
 
-    # Duration expression in minutes
+    m_start, m_end, dominant_ym = _detect_dominant_month(lf)
+
+    has_dates = {"tpep_pickup_datetime", "tpep_dropoff_datetime"}.issubset(col_set)
+    has_dist = "trip_distance" in col_set
+    has_fare = "fare_amount" in col_set
+    has_tip = "tip_amount" in col_set
+    has_total = "total_amount" in col_set
+    has_pass = "passenger_count" in col_set
+    has_rate = "RatecodeID" in col_set
+    has_pay = "payment_type" in col_set
+
     dur_expr = (
-        (pl.col("tpep_dropoff_datetime") - pl.col("tpep_pickup_datetime"))
-        .dt.total_seconds()
-        .cast(pl.Float64)
-        / 60.0
+        (
+            (pl.col("tpep_dropoff_datetime") - pl.col("tpep_pickup_datetime"))
+            .dt.total_seconds()
+            .cast(pl.Float64)
+            / 60.0
+        )
+        if has_dates
+        else pl.lit(None, dtype=pl.Float64)
     )
+    spd_expr = (
+        pl.when(pl.col("_dur_min") > 0)
+        .then(pl.col("trip_distance") / (pl.col("_dur_min") / 60.0))
+        .otherwise(None)
+        if (has_dates and has_dist)
+        else pl.lit(None, dtype=pl.Float64)
+    )
+
+    exprs = [pl.len().alias("n_rows")]
+    if has_dates:
+        exprs += [
+            pl.col("tpep_pickup_datetime").min().alias("pickup_min"),
+            pl.col("tpep_pickup_datetime").max().alias("pickup_max"),
+            pl.col("tpep_dropoff_datetime").min().alias("dropoff_min"),
+            pl.col("tpep_dropoff_datetime").max().alias("dropoff_max"),
+            ((pl.col("tpep_pickup_datetime") < m_start) | (pl.col("tpep_pickup_datetime") >= m_end))
+            .sum()
+            .alias("out_of_month_pickup"),
+            (pl.col("_dur_min") < 0).sum().alias("negative_duration"),
+            (pl.col("_dur_min") == 0).sum().alias("zero_duration"),
+            (pl.col("_dur_min") <= 0).sum().alias("non_positive_duration"),
+            (pl.col("_dur_min") > 180).sum().alias("extreme_duration_gt180"),
+        ]
+    if "PULocationID" in col_set:
+        exprs.append(pl.col("PULocationID").n_unique().alias("n_zones_pu"))
+    if has_dist:
+        exprs += [
+            (pl.col("trip_distance") <= 0).sum().alias("non_positive_distance"),
+            (pl.col("trip_distance") > 100).sum().alias("extreme_distance_gt100"),
+        ]
+    if has_dates and has_dist:
+        exprs += [
+            (pl.col("_spd_mph") > 80).sum().alias("extreme_speed_gt80"),
+            (pl.col("_spd_mph") > 100).sum().alias("extreme_speed_gt100"),
+        ]
+    if has_fare:
+        exprs += [
+            (pl.col("fare_amount") <= 0).sum().alias("non_positive_fare"),
+            (pl.col("fare_amount") > 500).sum().alias("extreme_fare_gt500"),
+        ]
+    if has_tip:
+        exprs.append((pl.col("tip_amount") < 0).sum().alias("negative_tip"))
+    if has_total:
+        exprs.append((pl.col("total_amount") <= 0).sum().alias("non_positive_total"))
+    if has_pass:
+        exprs.append((pl.col("passenger_count") == 0).sum().alias("zero_passengers"))
+    if has_rate:
+        exprs.append((pl.col("RatecodeID") == 99).sum().alias("ratecode_99"))
+    if has_pay and has_pass:
+        exprs.append(((pl.col("payment_type") == 0) & pl.col("passenger_count").is_null()).sum().alias("flex_fare_mnar_rows"))
+    if has_dist and has_fare:
+        exprs.append(((pl.col("trip_distance") == 0) & (pl.col("fare_amount") > 20)).sum().alias("zero_dist_high_fare"))
+    if has_pay and has_tip:
+        exprs += [
+            (pl.col("payment_type") == 1).sum().alias("cc_trips"),
+            ((pl.col("payment_type") == 1) & (pl.col("tip_amount") >= 10.0)).sum().alias("cc_high_tip_10"),
+            ((pl.col("payment_type") == 1) & (pl.col("tip_amount") == 0.0)).sum().alias("cc_zero_tip"),
+            pl.col("payment_type").is_in([3, 4]).sum().alias("dispute_nocharge"),
+        ]
 
     stats_df = (
         lf.with_columns(dur_expr.alias("_dur_min"))
-        .select(
-            [
-                pl.len().alias("n_rows"),
-                pl.col("tpep_pickup_datetime").min().alias("pickup_min"),
-                pl.col("tpep_pickup_datetime").max().alias("pickup_max"),
-                pl.col("tpep_dropoff_datetime").min().alias("dropoff_min"),
-                pl.col("tpep_dropoff_datetime").max().alias("dropoff_max"),
-                # Exactitude & Validité (domain rules)
-                (
-                    (pl.col("tpep_pickup_datetime") < datetime(2025, 1, 1))
-                    | (pl.col("tpep_pickup_datetime") >= datetime(2025, 2, 1))
-                )
-                .sum()
-                .alias("out_of_month_pickup"),
-                (pl.col("_dur_min") <= 0).sum().alias("non_positive_duration"),
-                (pl.col("_dur_min") > 180).sum().alias("extreme_duration_gt180"),
-                (pl.col("trip_distance") <= 0).sum().alias("non_positive_distance"),
-                (pl.col("trip_distance") > 100).sum().alias("extreme_distance_gt100"),
-                (pl.col("fare_amount") <= 0).sum().alias("non_positive_fare"),
-                (pl.col("fare_amount") > 500).sum().alias("extreme_fare_gt500"),
-                (pl.col("tip_amount") < 0).sum().alias("negative_tip"),
-                (pl.col("total_amount") <= 0).sum().alias("non_positive_total"),
-                (pl.col("passenger_count") == 0).sum().alias("zero_passengers"),
-                (pl.col("RatecodeID") == 99).sum().alias("ratecode_99"),
-                # Structural MNAR insight
-                (
-                    (pl.col("payment_type") == 0)
-                    & pl.col("passenger_count").is_null()
-                )
-                .sum()
-                .alias("flex_fare_mnar_rows"),
-                # Coherent zero-distance positive-fare anomaly
-                ((pl.col("trip_distance") == 0) & (pl.col("fare_amount") > 20))
-                .sum()
-                .alias("zero_dist_high_fare"),
-                # Target candidates on Credit Card
-                (pl.col("payment_type") == 1).sum().alias("cc_trips"),
-                ((pl.col("payment_type") == 1) & (pl.col("tip_amount") >= 10.0))
-                .sum()
-                .alias("cc_high_tip_10"),
-                ((pl.col("payment_type") == 1) & (pl.col("tip_amount") == 0.0))
-                .sum()
-                .alias("cc_zero_tip"),
-                pl.col("payment_type").is_in([3, 4]).sum().alias("dispute_nocharge"),
-            ]
-        )
+        .with_columns(spd_expr.alias("_spd_mph"))
+        .select(exprs)
         .collect()
     )
     row = stats_df.to_dicts()[0]
     n_rows = int(row["n_rows"])
 
-    # Missing counts per column
     missing_df = lf.select([pl.col(c).null_count().alias(c) for c in col_names]).collect()
     missing_dict = {c: int(missing_df[c][0]) for c in col_names}
 
-    # Exact duplicate count on full dataset (fast hash-based unique count in Polars)
-    n_unique_rows = int(lf.select(pl.len()).unique().collect().shape[0])  # fallback handled below
-    # True row-level unique count via Polars unique()
-    df_full = pl.read_parquet(path_str)
+    # Exact duplicate count & 12-row preview
+    df_full = _read_table(path_str)
     n_unique_exact = df_full.unique().height
     n_duplicates = n_rows - n_unique_exact
+    preview_rows = df_full.head(12).to_pandas().astype(str).to_dict(orient="records")
+    del df_full
 
-    # 6 Quality Dimensions score summary (0 - 100%)
-    total_cells = n_rows * len(col_names)
+    total_cells = max(n_rows * len(col_names), 1)
     total_missing = sum(missing_dict.values())
     completeness = 1.0 - (total_missing / total_cells)
 
     accuracy_issues = (
-        row["non_positive_distance"]
-        + row["extreme_distance_gt100"]
-        + row["non_positive_fare"]
-        + row["extreme_fare_gt500"]
-        + row["negative_tip"]
+        row.get("non_positive_distance", 0)
+        + row.get("extreme_distance_gt100", 0)
+        + row.get("non_positive_fare", 0)
+        + row.get("extreme_fare_gt500", 0)
+        + row.get("negative_tip", 0)
     )
-    accuracy = max(0.0, 1.0 - (accuracy_issues / (n_rows * 3)))
+    accuracy = max(0.0, 1.0 - (accuracy_issues / max(n_rows * 3, 1)))
 
     validity_issues = (
-        row["non_positive_duration"]
-        + row["extreme_duration_gt180"]
-        + row["ratecode_99"]
-        + row["zero_passengers"]
+        row.get("non_positive_duration", 0)
+        + row.get("extreme_duration_gt180", 0)
+        + row.get("ratecode_99", 0)
+        + row.get("zero_passengers", 0)
     )
-    validity = max(0.0, 1.0 - (validity_issues / (n_rows * 2)))
+    validity = max(0.0, 1.0 - (validity_issues / max(n_rows * 2, 1)))
 
-    consistency_issues = row["zero_dist_high_fare"] + row["flex_fare_mnar_rows"]
-    consistency = max(0.0, 1.0 - (row["zero_dist_high_fare"] / n_rows))
+    consistency = max(0.0, 1.0 - (row.get("zero_dist_high_fare", 0) / max(n_rows, 1)))
+    uniqueness = 1.0 - (n_duplicates / max(n_rows, 1))
+    timeliness = 1.0 - (row.get("out_of_month_pickup", 0) / max(n_rows, 1))
 
-    uniqueness = 1.0 - (n_duplicates / n_rows)
-    timeliness = 1.0 - (row["out_of_month_pickup"] / n_rows)
+    def _role_of(col: str) -> str:
+        if col in ("tpep_pickup_datetime", "tpep_dropoff_datetime"):
+            return "Horodatage → calcule duration_min"
+        if col in ("PULocationID", "DOLocationID"):
+            return "Zone / Cluster géo (Analyse)"
+        if col in ("tip_amount", "total_amount", "fare_amount"):
+            return "Tarif / Exclue en pré-trajet (Anti-fuite)"
+        return "Variable d'analyse (X)"
 
+    variable_roles = [
+        {
+            "Colonne": c,
+            "Type Polars": str(schema[c]),
+            "Manquants (%)": round(missing_dict[c] / max(n_rows, 1) * 100, 2),
+            "Rôle KDD": _role_of(c),
+        }
+        for c in col_names
+    ]
+
+    cc_trips = int(row.get("cc_trips", 0))
     return {
+        "file_name": p.name,
+        "file_size_mb": round(p.stat().st_size / (1024 * 1024), 2) if p.exists() else 0.0,
+        "dominant_month": dominant_ym,
         "n_rows": n_rows,
         "n_cols": len(col_names),
+        "n_zones_pu": int(row.get("n_zones_pu", 0)),
         "columns": col_names,
         "dtypes": {c: str(schema[c]) for c in col_names},
         "n_duplicates": int(n_duplicates),
         "missing_counts": missing_dict,
-        "missing_pct": {c: round(v / n_rows * 100, 2) for c, v in missing_dict.items()},
-        "pickup_min": str(row["pickup_min"]),
-        "pickup_max": str(row["pickup_max"]),
-        "dropoff_min": str(row["dropoff_min"]),
-        "dropoff_max": str(row["dropoff_max"]),
+        "missing_pct": {c: round(v / max(n_rows, 1) * 100, 2) for c, v in missing_dict.items()},
+        "pickup_min": str(row.get("pickup_min", "-")),
+        "pickup_max": str(row.get("pickup_max", "-")),
+        "dropoff_min": str(row.get("dropoff_min", "-")),
+        "dropoff_max": str(row.get("dropoff_max", "-")),
         "anomalies": {
-            "out_of_month_pickup": int(row["out_of_month_pickup"]),
-            "non_positive_duration": int(row["non_positive_duration"]),
-            "extreme_duration_gt180": int(row["extreme_duration_gt180"]),
-            "non_positive_distance": int(row["non_positive_distance"]),
-            "extreme_distance_gt100": int(row["extreme_distance_gt100"]),
-            "non_positive_fare": int(row["non_positive_fare"]),
-            "extreme_fare_gt500": int(row["extreme_fare_gt500"]),
-            "negative_tip": int(row["negative_tip"]),
-            "non_positive_total": int(row["non_positive_total"]),
-            "zero_passengers": int(row["zero_passengers"]),
-            "ratecode_99": int(row["ratecode_99"]),
-            "flex_fare_mnar_rows": int(row["flex_fare_mnar_rows"]),
-            "zero_dist_high_fare": int(row["zero_dist_high_fare"]),
+            "out_of_month_pickup": int(row.get("out_of_month_pickup", 0)),
+            "negative_duration": int(row.get("negative_duration", 0)),
+            "zero_duration": int(row.get("zero_duration", 0)),
+            "non_positive_duration": int(row.get("non_positive_duration", 0)),
+            "extreme_duration_gt180": int(row.get("extreme_duration_gt180", 0)),
+            "non_positive_distance": int(row.get("non_positive_distance", 0)),
+            "extreme_distance_gt100": int(row.get("extreme_distance_gt100", 0)),
+            "extreme_speed_gt80": int(row.get("extreme_speed_gt80", 0)),
+            "extreme_speed_gt100": int(row.get("extreme_speed_gt100", 0)),
+            "non_positive_fare": int(row.get("non_positive_fare", 0)),
+            "extreme_fare_gt500": int(row.get("extreme_fare_gt500", 0)),
+            "negative_tip": int(row.get("negative_tip", 0)),
+            "non_positive_total": int(row.get("non_positive_total", 0)),
+            "zero_passengers": int(row.get("zero_passengers", 0)),
+            "ratecode_99": int(row.get("ratecode_99", 0)),
+            "flex_fare_mnar_rows": int(row.get("flex_fare_mnar_rows", 0)),
+            "zero_dist_high_fare": int(row.get("zero_dist_high_fare", 0)),
         },
         "target_overview": {
-            "cc_trips": int(row["cc_trips"]),
-            "cc_high_tip_10": int(row["cc_high_tip_10"]),
-            "cc_high_tip_pct": round(row["cc_high_tip_10"] / max(row["cc_trips"], 1) * 100, 2),
-            "cc_zero_tip": int(row["cc_zero_tip"]),
-            "cc_zero_tip_pct": round(row["cc_zero_tip"] / max(row["cc_trips"], 1) * 100, 2),
-            "dispute_nocharge": int(row["dispute_nocharge"]),
+            "cc_trips": cc_trips,
+            "cc_high_tip_10": int(row.get("cc_high_tip_10", 0)),
+            "cc_high_tip_pct": round(row.get("cc_high_tip_10", 0) / max(cc_trips, 1) * 100, 2),
+            "cc_zero_tip": int(row.get("cc_zero_tip", 0)),
+            "cc_zero_tip_pct": round(row.get("cc_zero_tip", 0) / max(cc_trips, 1) * 100, 2),
+            "dispute_nocharge": int(row.get("dispute_nocharge", 0)),
         },
         "quality_dimensions": {
             "Complétude": round(completeness * 100, 2),
@@ -210,6 +312,8 @@ def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
             "Unicité": round(uniqueness * 100, 2),
             "Actualité": round(timeliness * 100, 2),
         },
+        "variable_roles": variable_roles,
+        "preview_rows": preview_rows,
         "contract": validate_data_contract(path_str),
     }
 
@@ -217,120 +321,149 @@ def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
 def load_clean_polars(
     parquet_path: str | Path,
     filter_credit_card: bool = False,
+    drop_duplicates: bool = True,
+    filter_dominant_month: bool = True,
+    min_duration: float = 1.0,
+    max_duration: float = 180.0,
+    min_distance: float = 0.0,
+    max_distance: float = 100.0,
+    min_speed: float = 0.5,
+    max_speed: float = 80.0,
+    enforce_financial_rules: bool = True,
+    convert_sentinels: bool = True,
 ) -> Tuple[pl.DataFrame, List[Dict[str, Any]]]:
-    """Load Parquet via Polars and apply deterministic business rules without Pandas conversion."""
+    """Load Parquet/CSV via Polars and apply parameterized deterministic cleaning rules."""
     audit_log: List[Dict[str, Any]] = []
-    df_pl = pl.read_parquet(str(parquet_path))
+    lf = _scan_table(parquet_path)
+    m_start, m_end, dominant_ym = _detect_dominant_month(lf)
+    df_pl = lf.collect()
+    col_set = set(df_pl.columns)
+
     n_start = df_pl.height
-    audit_log.append({"etape": "0. Chargement brut Parquet", "lignes_restantes": n_start, "supprimees": 0})
+    audit_log.append({"etape": "0. Chargement brut", "lignes_restantes": n_start, "supprimees": 0})
 
     # 1. Exact duplicates
-    df_pl = df_pl.unique(maintain_order=True)
+    if drop_duplicates:
+        df_pl = df_pl.unique(maintain_order=True)
     n_after_dup = df_pl.height
     audit_log.append(
         {
-            "etape": "1. Suppression doublons exacts",
+            "etape": "1. Suppression doublons exacts" if drop_duplicates else "1. Doublons conservés (option utilisateur)",
             "lignes_restantes": n_after_dup,
             "supprimees": n_start - n_after_dup,
         }
     )
 
     # 2. Compute duration_min deterministically
-    df_pl = df_pl.with_columns(
-        (
-            (pl.col("tpep_dropoff_datetime") - pl.col("tpep_pickup_datetime"))
-            .dt.total_seconds()
-            .cast(pl.Float64)
-            / 60.0
-        ).alias("duration_min")
-    )
+    if {"tpep_pickup_datetime", "tpep_dropoff_datetime"}.issubset(col_set):
+        df_pl = df_pl.with_columns(
+            (
+                (pl.col("tpep_dropoff_datetime") - pl.col("tpep_pickup_datetime"))
+                .dt.total_seconds()
+                .cast(pl.Float64)
+                / 60.0
+            ).alias("duration_min")
+        )
 
-    # 3. Temporal scope: January 2025 & plausible trip duration (1 min to 180 min)
+    # 3. Temporal scope & plausible duration
     n_prev = df_pl.height
-    df_pl = df_pl.filter(
-        (pl.col("tpep_pickup_datetime") >= datetime(2025, 1, 1))
-        & (pl.col("tpep_pickup_datetime") < datetime(2025, 2, 1))
-        & (pl.col("duration_min") > 1.0)
-        & (pl.col("duration_min") <= 180.0)
-    )
+    temp_cond = pl.lit(True)
+    if "tpep_pickup_datetime" in col_set and filter_dominant_month and dominant_ym != "N/A":
+        temp_cond = temp_cond & (
+            (pl.col("tpep_pickup_datetime") >= m_start)
+            & (pl.col("tpep_pickup_datetime") < m_end)
+        )
+    if "duration_min" in df_pl.columns:
+        temp_cond = temp_cond & (
+            (pl.col("duration_min") > float(min_duration))
+            & (pl.col("duration_min") <= float(max_duration))
+        )
+    df_pl = df_pl.filter(temp_cond)
     audit_log.append(
         {
-            "etape": "2. Règle temporelle (Janvier 2025 & durée ∈ ]1, 180] min)",
+            "etape": f"2. Règle temporelle ({dominant_ym} & durée ∈ ]{min_duration:g}, {max_duration:g}] min)",
             "lignes_restantes": df_pl.height,
             "supprimees": n_prev - df_pl.height,
         }
     )
 
-    # 4. Physical & financial domain rules (non-negative valid trips)
+    # 4. Physical & financial domain rules
     n_prev = df_pl.height
-    df_pl = df_pl.filter(
-        (pl.col("trip_distance") > 0.0)
-        & (pl.col("trip_distance") <= 100.0)
-        & (pl.col("fare_amount") > 0.0)
-        & (pl.col("fare_amount") <= 500.0)
-        & (pl.col("tip_amount") >= 0.0)
-        & (pl.col("tip_amount") <= 200.0)
-        & (pl.col("total_amount") > 0.0)
-        & (pl.col("extra") >= 0.0)
-        & (pl.col("tolls_amount") >= 0.0)
-    )
+    dom_cond = pl.lit(True)
+    if "trip_distance" in col_set:
+        dom_cond = dom_cond & (
+            (pl.col("trip_distance") > float(min_distance))
+            & (pl.col("trip_distance") <= float(max_distance))
+        )
+    if enforce_financial_rules:
+        if "fare_amount" in col_set:
+            dom_cond = dom_cond & (pl.col("fare_amount") > 0.0) & (pl.col("fare_amount") <= 500.0)
+        if "tip_amount" in col_set:
+            dom_cond = dom_cond & (pl.col("tip_amount") >= 0.0) & (pl.col("tip_amount") <= 200.0)
+        if "total_amount" in col_set:
+            dom_cond = dom_cond & (pl.col("total_amount") > 0.0)
+        if "extra" in col_set:
+            dom_cond = dom_cond & (pl.col("extra") >= 0.0)
+        if "tolls_amount" in col_set:
+            dom_cond = dom_cond & (pl.col("tolls_amount") >= 0.0)
+    df_pl = df_pl.filter(dom_cond)
     audit_log.append(
         {
-            "etape": "3. Règles domaine physique/financier (distances/tarifs cohérents)",
+            "etape": f"3. Règles domaine (distance ∈ ]{min_distance:g}, {max_distance:g}] mi"
+            + (", tarifs > 0)" if enforce_financial_rules else ")"),
             "lignes_restantes": df_pl.height,
             "supprimees": n_prev - df_pl.height,
         }
     )
 
-    # 5. Speed sanity check (0 < speed <= 80 mph)
-    df_pl = df_pl.with_columns(
-        (pl.col("trip_distance") / (pl.col("duration_min") / 60.0)).alias("speed_mph")
-    )
-    n_prev = df_pl.height
-    df_pl = df_pl.filter((pl.col("speed_mph") > 0.5) & (pl.col("speed_mph") <= 80.0))
-    audit_log.append(
-        {
-            "etape": "4. Cohérence vitesse moyenne (0.5 < speed_mph ≤ 80 mph)",
-            "lignes_restantes": df_pl.height,
-            "supprimees": n_prev - df_pl.height,
-        }
-    )
+    # 5. Speed sanity check
+    if {"trip_distance", "duration_min"}.issubset(set(df_pl.columns)):
+        df_pl = df_pl.with_columns(
+            (pl.col("trip_distance") / (pl.col("duration_min") / 60.0)).alias("speed_mph")
+        )
+        n_prev = df_pl.height
+        df_pl = df_pl.filter(
+            (pl.col("speed_mph") > float(min_speed)) & (pl.col("speed_mph") <= float(max_speed))
+        )
+        audit_log.append(
+            {
+                "etape": f"4. Cohérence vitesse ({min_speed:g} < speed_mph ≤ {max_speed:g} mph)",
+                "lignes_restantes": df_pl.height,
+                "supprimees": n_prev - df_pl.height,
+            }
+        )
 
     # 6. Normalize sentinel / invalid codes -> null (imputed later inside Pipeline on Train only!)
-    df_pl = df_pl.with_columns(
-        [
-            pl.when(pl.col("RatecodeID") == 99)
-            .then(None)
-            .otherwise(pl.col("RatecodeID"))
-            .alias("RatecodeID"),
-            pl.when((pl.col("passenger_count") <= 0) | (pl.col("passenger_count") > 6))
-            .then(None)
-            .otherwise(pl.col("passenger_count"))
-            .alias("passenger_count"),
-            pl.when(pl.col("congestion_surcharge") < 0)
-            .then(None)
-            .otherwise(pl.col("congestion_surcharge"))
-            .alias("congestion_surcharge"),
-            pl.when(pl.col("Airport_fee") < 0)
-            .then(None)
-            .otherwise(pl.col("Airport_fee"))
-            .alias("Airport_fee"),
-            pl.when(pl.col("cbd_congestion_fee") < 0)
-            .then(None)
-            .otherwise(pl.col("cbd_congestion_fee"))
-            .alias("cbd_congestion_fee"),
-        ]
-    )
+    if convert_sentinels:
+        sent_exprs = []
+        if "RatecodeID" in col_set:
+            sent_exprs.append(
+                pl.when(pl.col("RatecodeID") == 99).then(None).otherwise(pl.col("RatecodeID")).alias("RatecodeID")
+            )
+        if "passenger_count" in col_set:
+            sent_exprs.append(
+                pl.when((pl.col("passenger_count") <= 0) | (pl.col("passenger_count") > 6))
+                .then(None)
+                .otherwise(pl.col("passenger_count"))
+                .alias("passenger_count")
+            )
+        for fee_col in ("congestion_surcharge", "Airport_fee", "cbd_congestion_fee"):
+            if fee_col in col_set:
+                sent_exprs.append(
+                    pl.when(pl.col(fee_col) < 0).then(None).otherwise(pl.col(fee_col)).alias(fee_col)
+                )
+        if sent_exprs:
+            df_pl = df_pl.with_columns(sent_exprs)
     audit_log.append(
         {
-            "etape": "5. Conversion codes sentinelles (Ratecode=99, passagers=0) → NaN",
+            "etape": "5. Conversion sentinelles (Ratecode=99, passagers=0) → NaN" if convert_sentinels else "5. Sentinelles non converties",
             "lignes_restantes": df_pl.height,
             "supprimees": 0,
         }
     )
 
     # 7. Optional target scope filter (e.g., Credit Card trips for reliable tip telemetry)
-    if filter_credit_card:
+    if filter_credit_card and "payment_type" in col_set:
         n_prev = df_pl.height
         df_pl = df_pl.filter(pl.col("payment_type") == 1)
         audit_log.append(
@@ -483,6 +616,39 @@ def sample_dataset(
     raise ValueError(f"Méthode d'échantillonnage inconnue: {method}")
 
 
+def compute_sampling_fidelity_mad(
+    pop_df: pd.DataFrame,
+    samp_df: pd.DataFrame,
+    pu_col: str = "PULocationID",
+) -> Dict[str, Any]:
+    """Compute Mean Absolute Difference (MAD) on hours, weekdays, and zone coverage."""
+    res: Dict[str, Any] = {}
+    if "tpep_pickup_datetime" in pop_df.columns and "tpep_pickup_datetime" in samp_df.columns:
+        dt_p = pd.to_datetime(pop_df["tpep_pickup_datetime"])
+        dt_s = pd.to_datetime(samp_df["tpep_pickup_datetime"])
+        hp = dt_p.dt.hour.value_counts(normalize=True).reindex(range(24), fill_value=0.0)
+        hs = dt_s.dt.hour.value_counts(normalize=True).reindex(range(24), fill_value=0.0)
+        dp = dt_p.dt.dayofweek.value_counts(normalize=True).reindex(range(7), fill_value=0.0)
+        ds = dt_s.dt.dayofweek.value_counts(normalize=True).reindex(range(7), fill_value=0.0)
+        res["mad_hours_pct"] = round(float((hp - hs).abs().mean() * 100), 4)
+        res["mad_days_pct"] = round(float((dp - ds).abs().mean() * 100), 4)
+    else:
+        res["mad_hours_pct"] = 0.0
+        res["mad_days_pct"] = 0.0
+
+    if pu_col in pop_df.columns and pu_col in samp_df.columns:
+        z_pop = int(pop_df[pu_col].nunique())
+        z_samp = int(samp_df[pu_col].nunique())
+        res["n_zones_pop"] = z_pop
+        res["n_zones_sample"] = z_samp
+        res["zones_coverage_pct"] = round(z_samp / max(z_pop, 1) * 100, 2)
+    else:
+        res["n_zones_pop"] = 0
+        res["n_zones_sample"] = 0
+        res["zones_coverage_pct"] = 100.0
+    return res
+
+
 def compare_sampling_methods(
     df: pd.DataFrame,
     target_series: pd.Series,
@@ -490,12 +656,23 @@ def compare_sampling_methods(
     cluster_col: str = "PULocationID",
     random_state: int = 42,
 ) -> pd.DataFrame:
-    """Compare representativeness of all 4 Chapter 3 sampling techniques vs population."""
+    """Compare representativeness (including MAD Hours/Days) of all 4 Chapter 3 sampling techniques."""
     work = df.copy()
     work["_target"] = target_series.values
+    if "tpep_pickup_datetime" in work.columns:
+        dt_w = pd.to_datetime(work["tpep_pickup_datetime"])
+        work["_temporal_stratum"] = (
+            dt_w.dt.hour.to_numpy(dtype=np.int16) * np.int16(7)
+            + dt_w.dt.dayofweek.to_numpy(dtype=np.int16)
+        )
+    else:
+        work["_temporal_stratum"] = work["VendorID"] if "VendorID" in work.columns else 0
+
     pop_rate = float(work["_target"].mean())
-    pop_dist = float(work["trip_distance"].mean())
-    pop_fare = float(work["fare_amount"].mean())
+    pop_dist = float(work["trip_distance"].mean()) if "trip_distance" in work.columns else 0.0
+    pop_fare = float(work["fare_amount"].mean()) if "fare_amount" in work.columns else 0.0
+    pop_dur = float(work["duration_min"].mean()) if "duration_min" in work.columns else 0.0
+    n_pop_zones = int(work[cluster_col].nunique()) if cluster_col in work.columns else 0
 
     rows = [
         {
@@ -503,6 +680,10 @@ def compare_sampling_methods(
             "Effectif": len(work),
             "Taux Cible / Moyenne": round(pop_rate, 4),
             "Écart Cible": 0.0,
+            "MAD Heures (pts %)": 0.0,
+            "MAD Jours (pts %)": 0.0,
+            "Zones Couvertes": f"{n_pop_zones}/{n_pop_zones}" if n_pop_zones else "N/A",
+            "Durée Moy. (min)": round(pop_dur, 2),
             "Distance Moy. (mi)": round(pop_dist, 3),
             "Fare Moy. ($)": round(pop_fare, 2),
         }
@@ -515,7 +696,7 @@ def compare_sampling_methods(
         "cluster": f"Par Grappes ({cluster_col})",
     }
     for key, label in method_labels.items():
-        strata = "_target" if work["_target"].nunique() <= 10 else "VendorID"
+        strata = "_target" if work["_target"].nunique() <= 10 else "_temporal_stratum"
         samp = sample_dataset(
             work,
             n_samples=min(n_samples, len(work)),
@@ -525,14 +706,19 @@ def compare_sampling_methods(
             random_state=random_state,
         )
         t_rate = float(samp["_target"].mean())
+        mad = compute_sampling_fidelity_mad(work, samp, pu_col=cluster_col)
         rows.append(
             {
                 "Méthode": label,
                 "Effectif": len(samp),
                 "Taux Cible / Moyenne": round(t_rate, 4),
                 "Écart Cible": round(abs(t_rate - pop_rate), 5),
-                "Distance Moy. (mi)": round(float(samp["trip_distance"].mean()), 3),
-                "Fare Moy. ($)": round(float(samp["fare_amount"].mean()), 2),
+                "MAD Heures (pts %)": mad["mad_hours_pct"],
+                "MAD Jours (pts %)": mad["mad_days_pct"],
+                "Zones Couvertes": f"{mad['n_zones_sample']}/{mad['n_zones_pop']}" if mad["n_zones_pop"] else "N/A",
+                "Durée Moy. (min)": round(float(samp["duration_min"].mean()), 2) if "duration_min" in samp.columns else 0.0,
+                "Distance Moy. (mi)": round(float(samp["trip_distance"].mean()), 3) if "trip_distance" in samp.columns else 0.0,
+                "Fare Moy. ($)": round(float(samp["fare_amount"].mean()), 2) if "fare_amount" in samp.columns else 0.0,
             }
         )
 

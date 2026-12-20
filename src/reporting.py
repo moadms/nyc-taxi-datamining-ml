@@ -7,13 +7,13 @@ import zipfile
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from src.config import ARTIFACTS_DIR
+from src.config import ARTIFACTS_DIR, PROJECT_META
 
 
 def _json_safe(obj: Any) -> Any:
@@ -138,14 +138,19 @@ def generate_markdown_report(
     task_type: str,
     balancing_df: Optional[pd.DataFrame] = None,
     balancing_method: str = "smote",
+    target_unit: str = "min",
+    sampling_comp: Optional[pd.DataFrame] = None,
+    cluster_results: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Generate a structured KDD analytical report in Markdown."""
+    """Generate a structured KDD analytical report in Markdown for Équipe 10."""
     lines = [
-        f"# 🚕 Rapport Professionnel de Data Mining — NYC Yellow Taxi (Janvier 2025)",
+        f"# 🚕 Rapport Professionnel de Data Mining — {PROJECT_META['sujet']}",
         "",
-        f"- **Date de génération** : {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+        f"- **Équipe** : {PROJECT_META['equipe']} ({' & '.join(PROJECT_META['membres'])})",
+        f"- **Encadrant** : {PROJECT_META['encadrant']} — {PROJECT_META['filiere']}",
+        f"- **Problématique** : {PROJECT_META['problematique']}",
         f"- **Tâche analysée** : {task_title}",
-        f"- **Méthodologie** : Processus KDD (EMSI — Chapitres 01 à 05) + Bonnes Pratiques Data Engineering & Data Science",
+        f"- **Date de génération** : {datetime.now().strftime('%d/%m/%Y %H:%M')}",
         "",
         "---",
         "",
@@ -153,11 +158,11 @@ def generate_markdown_report(
 
     if quality_audit:
         lines += [
-            "## 1. Audit Qualité & Data Engineering (Jeu Complet)",
-            f"- **Volume analysé** : {quality_audit['n_rows']:,} courses × {quality_audit['n_cols']} colonnes",
+            "## 1. Collecte, Audit Qualité & Data Engineering (Jeu Complet)",
+            f"- **Fichier** : `{quality_audit.get('file_name', 'Parquet')}` ({quality_audit['n_rows']:,} courses × {quality_audit['n_cols']} colonnes)",
             f"- **Doublons exacts** : {quality_audit['n_duplicates']:,}",
-            f"- **Valeurs manquantes structurelles (MNAR Flex Fare `payment_type == 0`)** : {quality_audit['anomalies']['flex_fare_mnar_rows']:,} lignes",
-            f"- **Période brute** : `{quality_audit['pickup_min']}` → `{quality_audit['pickup_max']}`",
+            f"- **Valeurs manquantes structurelles (MNAR `payment_type == 0`)** : {quality_audit.get('anomalies', {}).get('flex_fare_mnar_rows', 0):,} lignes",
+            f"- **Période brute** : `{quality_audit.get('pickup_min', '-')}` → `{quality_audit.get('pickup_max', '-')}`",
             "",
             "| Dimension Qualité | Score |",
             "|---|---:|",
@@ -166,9 +171,38 @@ def generate_markdown_report(
             lines.append(f"| {dim} | {sc:.2f}% |")
         lines.append("")
 
+    if sampling_comp is not None and not sampling_comp.empty:
+        lines += [
+            "## 2. Échantillonnage Justifié (Chapitre 03 — Comparatif MAD)",
+            "",
+        ]
+        cols_s = [c for c in ["Méthode", "Effectif", "MAD Heures (pts %)", "MAD Jours (pts %)", "Zones Couvertes", "Durée Moy. (min)"] if c in sampling_comp.columns]
+        lines.append("| " + " | ".join(cols_s) + " |")
+        lines.append("|" + "|".join(["---"] * len(cols_s)) + "|")
+        for _, r in sampling_comp.iterrows():
+            lines.append("| " + " | ".join(str(r[c]) for c in cols_s) + " |")
+        lines.append("")
+
+    if cluster_results:
+        lines += [
+            "## 3. Regroupement des Zones par Profil Horaire (Clustering — Chapitre 06)",
+            f"- **Algorithme** : {cluster_results.get('algorithm_label', cluster_results.get('algorithm'))}",
+            f"- **Clusters découverts** : {cluster_results.get('n_clusters_found')} (Bruit : {cluster_results.get('n_noise_zones', 0)})",
+            f"- **Silhouette** : `{cluster_results.get('silhouette')}` | **Davies-Bouldin** : `{cluster_results.get('davies_bouldin')}`",
+            "",
+        ]
+        if cluster_results.get("cluster_summary"):
+            lines.append("| Cluster | Interprétation | Nb Zones | Total Courses | Top 3 Heures Pics |")
+            lines.append("|---|---|---:|---:|---|")
+            for r in cluster_results["cluster_summary"]:
+                lines.append(
+                    f"| {r['Cluster']} | {r['Interprétation Métier']} | {r['Nb Zones']} | {r['Total Courses']:,} | {r['Top 3 Heures Pics']} |"
+                )
+            lines.append("")
+
     if balancing_df is not None and not balancing_df.empty:
         lines += [
-            "## 2. Benchmark Équilibrage des Classes (Train uniquement — Zéro Data Leakage)",
+            "## 4. Benchmark Équilibrage des Classes (Train uniquement — Zéro Data Leakage)",
             f"- **Technique retenue dans le pipeline** : `{balancing_method}`",
             "",
             "| Technique | Famille | F1-Score | Recall | Precision | PR-AUC (AP) | ROC-AUC |",
@@ -181,7 +215,7 @@ def generate_markdown_report(
         lines.append("")
 
     if metrics_dict:
-        lines += ["## 3. Comparaison des Modèles de Machine Learning", ""]
+        lines += ["## 5. Comparaison des Modèles de Machine Learning", ""]
         if task_type == "classification":
             lines.append("| Modèle | Accuracy | Bal. Acc | Precision | Recall | Specificity | F1-Score | MCC | ROC-AUC | PR-AUC |")
             lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
@@ -194,7 +228,7 @@ def generate_markdown_report(
                     f"{m['f1_score']:.4f} | {m['mcc']:.4f} | {roc_s} | {pr_s} |"
                 )
         else:
-            lines.append("| Modèle | MAE ($) | MSE | RMSE ($) | R² | MAPE |")
+            lines.append(f"| Modèle | MAE ({target_unit}) | MSE | RMSE ({target_unit}) | R² | MAPE |")
             lines.append("|---|---:|---:|---:|---:|---:|")
             for mname, m in metrics_dict.items():
                 lines.append(
@@ -203,12 +237,87 @@ def generate_markdown_report(
         lines.append("")
 
     lines += [
-        "## 4. Garanties Méthodologiques Anti-Fuite de Données",
-        "1. Séparation Train/Test stratifiée (`80% / 20%`) effectuée **avant** tout calcul statistique.",
-        "2. Bornes IQR, imputation médiane/mode, encodage fréquentiel des zones, encodage One-Hot et standardisation ajustés **uniquement sur X_train**.",
-        "3. Rééquilibrage (`SMOTE`, `ADASYN`, etc.) encapsulé dans `imblearn.pipeline.Pipeline` et appliqué **uniquement au Train**.",
+        "## 6. Garanties Méthodologiques Anti-Fuite de Données & Limites",
+        "1. Séparation Train/Test (`80% / 20%` aléatoire ou chronologique J1–24/J25–31) effectuée **avant** tout calcul statistique.",
+        "2. Bornes IQR, imputation, encodage fréquentiel/cible et mise à l'échelle ajustés **uniquement sur X_train**.",
+        "3. Limites explicites : données d'un seul mois (sans météo ni trafic en temps réel) ; corrélation ≠ causalité.",
     ]
     return "\n".join(lines)
+
+
+def build_html_diaporama_deck(slides_data: List[Dict[str, Any]]) -> str:
+    """Export an interactive keyboard-driven HTML presentation deck starting with Subject/Objectives."""
+    import html as _html
+
+    slides_html = []
+    for idx, sl in enumerate(slides_data):
+        bullets_html = "".join(f"<li>{_html.escape(b)}</li>" for b in sl.get("bullets", []))
+        kpis_html = "".join(
+            f'<div class="kpi"><span class="kval">{_html.escape(str(k["value"]))}</span><span class="klab">{_html.escape(str(k["label"]))}</span></div>'
+            for k in sl.get("kpis", [])
+        )
+        slides_html.append(
+            f"""
+            <section class="slide {'active' if idx == 0 else ''}" data-index="{idx}">
+                <div class="badge">{_html.escape(sl.get('badge', f'Slide {idx+1}'))}</div>
+                <h1>{_html.escape(sl['title'])}</h1>
+                <p class="subtitle">{_html.escape(sl.get('subtitle', ''))}</p>
+                {f'<div class="kpis">{kpis_html}</div>' if kpis_html else ''}
+                <ul class="bullets">{bullets_html}</ul>
+                <div class="footer">{_html.escape(PROJECT_META['equipe'])} — {' & '.join(PROJECT_META['membres'])} | {idx+1} / {len(slides_data)}</div>
+            </section>
+            """
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Soutenance Data Mining — {PROJECT_META['equipe']} — {PROJECT_META['sujet']}</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: #122115; color: #1A1F1C; overflow: hidden; }}
+  .deck {{ width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }}
+  .slide {{ display: none; width: min(1120px, 95vw); min-height: min(650px, 88vh); background: #F8F7F3; border-radius: 18px; border-left: 10px solid #1B5E20; border-top: 4px solid #C59B27; padding: 48px 56px; position: relative; box-shadow: 0 24px 70px rgba(0,0,0,0.45); flex-direction: column; justify-content: space-between; }}
+  .slide.active {{ display: flex; }}
+  .badge {{ display: inline-block; background: #1B5E20; color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; align-self: flex-start; }}
+  h1 {{ margin: 16px 0 8px 0; font-size: 36px; color: #1B5E20; line-height: 1.2; }}
+  .subtitle {{ font-size: 18px; color: #4A5550; margin: 0 0 20px 0; line-height: 1.5; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 12px 0 20px 0; }}
+  .kpi {{ background: #fff; border: 1px solid #DFD9C8; border-left: 4px solid #C59B27; border-radius: 10px; padding: 14px 18px; }}
+  .kval {{ display: block; font-size: 26px; font-weight: 800; color: #1B5E20; }}
+  .klab {{ font-size: 13px; color: #55615B; }}
+  .bullets {{ font-size: 19px; line-height: 1.65; margin: 0; padding-left: 24px; color: #1E2722; }}
+  .bullets li {{ margin-bottom: 10px; }}
+  .footer {{ margin-top: 24px; padding-top: 12px; border-top: 1px solid #DFD9C8; font-size: 13px; color: #5C6B62; display: flex; justify-content: space-between; }}
+  .controls {{ position: fixed; bottom: 16px; right: 24px; display: flex; gap: 10px; z-index: 20; }}
+  .controls button {{ background: #1B5E20; color: #fff; border: 1px solid #C59B27; border-radius: 8px; padding: 8px 16px; font-weight: 700; cursor: pointer; }}
+  @media print {{ body {{ overflow: visible; background: #fff; }} .controls {{ display: none; }} .slide {{ display: flex !important; page-break-after: always; width: 100%; height: auto; box-shadow: none; margin-bottom: 24px; }} }}
+</style>
+</head>
+<body>
+<div class="deck">{''.join(slides_html)}</div>
+<div class="controls">
+  <button onclick="move(-1)">⬅ Précédent</button>
+  <button onclick="move(1)">Suivant ➡</button>
+  <button onclick="window.print()">⎙ Imprimer / PDF</button>
+</div>
+<script>
+  let cur = 0;
+  const slides = document.querySelectorAll('.slide');
+  function show(i) {{
+    slides[cur].classList.remove('active');
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides[cur].classList.add('active');
+  }}
+  function move(d) {{ show(cur + d); }}
+  document.addEventListener('keydown', (e) => {{
+    if (e.key === 'ArrowRight' || e.key === ' ') move(1);
+    if (e.key === 'ArrowLeft') move(-1);
+  }});
+</script>
+</body>
+</html>"""
 
 
 def markdown_to_html_document(md_text: str, title: str = "Rapport Data Mining NYC Taxi 2025") -> str:

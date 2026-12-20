@@ -22,7 +22,7 @@ from sklearn.model_selection import KFold, RandomizedSearchCV, StratifiedKFold, 
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.pipeline import Pipeline as SkPipeline
-from sklearn.svm import LinearSVC, LinearSVR
+from sklearn.svm import SVC, SVR, LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from src.balancing import get_sampler
@@ -40,38 +40,60 @@ except ImportError:
 def get_classification_models(
     use_class_weight: bool = False,
     random_state: int = 42,
+    custom_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Return all Chapter 04 classification models + ensemble/boosting."""
+    p = custom_params or {}
     cw = "balanced" if use_class_weight else None
+    lr_pen = p.get("lr_penalty", "l2")
+    lr_solver = "liblinear" if lr_pen == "l1" else "lbfgs"
+    svm_kernel = p.get("svm_kernel", "linear")
+    svm_c = float(p.get("svm_c", 1.0))
+    svm_est = (
+        SVC(kernel=svm_kernel, C=svm_c, class_weight=cw, probability=True, random_state=random_state)
+        if svm_kernel != "linear"
+        else CalibratedClassifierCV(
+            LinearSVC(C=svm_c, class_weight=cw, max_iter=3000, random_state=random_state),
+            cv=3,
+        )
+    )
+
     models: Dict[str, Any] = {
         "Logistic Regression": LogisticRegression(
-            max_iter=1000, class_weight=cw, random_state=random_state
+            C=float(p.get("lr_c", 1.0)),
+            penalty=lr_pen,
+            solver=lr_solver,
+            max_iter=1000,
+            class_weight=cw,
+            random_state=random_state,
         ),
         "Decision Tree": DecisionTreeClassifier(
-            criterion="gini",
-            max_depth=10,
-            min_samples_leaf=20,
+            criterion=p.get("dt_criterion", "gini"),
+            max_depth=int(p.get("dt_max_depth", 10)),
+            min_samples_leaf=int(p.get("dt_min_samples_leaf", 20)),
             class_weight=cw,
             random_state=random_state,
         ),
         "Random Forest": RandomForestClassifier(
-            n_estimators=150,
-            max_depth=14,
-            min_samples_leaf=5,
+            n_estimators=int(p.get("rf_n_estimators", 150)),
+            max_depth=int(p.get("rf_max_depth", 14)),
+            min_samples_leaf=int(p.get("rf_min_samples_leaf", 5)),
             class_weight=cw,
             n_jobs=-1,
             random_state=random_state,
         ),
-        "k-NN": KNeighborsClassifier(n_neighbors=7, weights="distance", n_jobs=-1),
-        "Naive Bayes": GaussianNB(var_smoothing=1e-9),
-        "SVM (LinearSVC)": CalibratedClassifierCV(
-            LinearSVC(C=1.0, class_weight=cw, max_iter=3000, random_state=random_state),
-            cv=3,
+        "k-NN": KNeighborsClassifier(
+            n_neighbors=int(p.get("knn_neighbors", 7)),
+            weights=p.get("knn_weights", "distance"),
+            metric=p.get("knn_metric", "euclidean"),
+            n_jobs=-1,
         ),
+        "Naive Bayes": GaussianNB(var_smoothing=float(p.get("nb_var_smoothing", 1e-9))),
+        "SVM (LinearSVC)": svm_est,
         "HistGradientBoosting": HistGradientBoostingClassifier(
-            max_iter=150,
-            max_depth=8,
-            learning_rate=0.08,
+            max_iter=int(p.get("hgb_max_iter", 150)),
+            max_depth=int(p.get("hgb_max_depth", 8)),
+            learning_rate=float(p.get("hgb_lr", 0.08)),
             class_weight=cw,
             random_state=random_state,
         ),
@@ -95,26 +117,54 @@ def get_classification_models(
     return models
 
 
-def get_regression_models(random_state: int = 42) -> Dict[str, Any]:
-    """Return all Chapter 05 regression models + boosting."""
+def get_regression_models(
+    random_state: int = 42,
+    custom_params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Return all Chapter 05 regression models + boosting with configurable parameters."""
+    p = custom_params or {}
+    svr_kernel = p.get("svr_kernel", "linear")
+    svr_c = float(p.get("svr_c", 1.0))
+    svr_eps = float(p.get("svr_epsilon", 0.1))
+    svr_est = (
+        SVR(kernel=svr_kernel, C=svr_c, epsilon=svr_eps)
+        if svr_kernel != "linear"
+        else LinearSVR(C=svr_c, epsilon=svr_eps, max_iter=3000, random_state=random_state)
+    )
+
     models: Dict[str, Any] = {
-        "Régression Linéaire": LinearRegression(),
-        "Ridge (L2)": Ridge(alpha=1.0, random_state=random_state),
-        "Lasso (L1)": Lasso(alpha=0.01, max_iter=5000, random_state=random_state),
+        "Régression Linéaire": LinearRegression(fit_intercept=bool(p.get("lin_fit_intercept", True))),
+        "Ridge (L2)": Ridge(alpha=float(p.get("ridge_alpha", 1.0)), random_state=random_state),
+        "Lasso (L1)": Lasso(
+            alpha=float(p.get("lasso_alpha", 0.01)),
+            max_iter=int(p.get("lasso_max_iter", 5000)),
+            random_state=random_state,
+        ),
         "Arbre de Régression": DecisionTreeRegressor(
-            max_depth=10, min_samples_leaf=20, random_state=random_state
+            criterion=p.get("dt_criterion", "squared_error"),
+            max_depth=int(p.get("dt_max_depth", 10)),
+            min_samples_leaf=int(p.get("dt_min_samples_leaf", 20)),
+            random_state=random_state,
         ),
         "Random Forest Regressor": RandomForestRegressor(
-            n_estimators=120,
-            max_depth=14,
-            min_samples_leaf=5,
+            n_estimators=int(p.get("rf_n_estimators", 120)),
+            max_depth=int(p.get("rf_max_depth", 14)),
+            min_samples_leaf=int(p.get("rf_min_samples_leaf", 5)),
             n_jobs=-1,
             random_state=random_state,
         ),
-        "k-NN Regressor": KNeighborsRegressor(n_neighbors=7, weights="distance", n_jobs=-1),
-        "SVR (LinearSVR)": LinearSVR(epsilon=0.1, max_iter=3000, random_state=random_state),
+        "k-NN Regressor": KNeighborsRegressor(
+            n_neighbors=int(p.get("knn_neighbors", 7)),
+            weights=p.get("knn_weights", "distance"),
+            metric=p.get("knn_metric", "euclidean"),
+            n_jobs=-1,
+        ),
+        "SVR (LinearSVR)": svr_est,
         "HistGradientBoosting": HistGradientBoostingRegressor(
-            max_iter=150, max_depth=8, learning_rate=0.08, random_state=random_state
+            max_iter=int(p.get("hgb_max_iter", 150)),
+            max_depth=int(p.get("hgb_max_depth", 8)),
+            learning_rate=float(p.get("hgb_lr", 0.08)),
+            random_state=random_state,
         ),
     }
     if XGBOOST_AVAILABLE:
@@ -220,12 +270,17 @@ def train_and_evaluate_suite(
     cv_folds: int = 5,
     random_state: int = 42,
     verbose: bool = False,
+    custom_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Train selected models inside leak-free pipelines and return rich metrics & fitted pipelines."""
     catalog = (
-        get_classification_models(use_class_weight=use_class_weight, random_state=random_state)
+        get_classification_models(
+            use_class_weight=use_class_weight,
+            random_state=random_state,
+            custom_params=custom_params,
+        )
         if task_type == "classification"
-        else get_regression_models(random_state=random_state)
+        else get_regression_models(random_state=random_state, custom_params=custom_params)
     )
     chosen = model_names if model_names else list(catalog.keys())
 
@@ -251,8 +306,16 @@ def train_and_evaluate_suite(
             k_select=k_select,
             random_state=random_state,
         )
+        # Guard quadratic non-linear kernel SVM/SVR on huge datasets to avoid UI freeze
+        X_fit, y_fit = X_train, y_tr_arr
+        if isinstance(est, (SVR, SVC)) and len(X_train) > 8000:
+            rng_svm = np.random.default_rng(random_state)
+            svm_idx = rng_svm.choice(len(X_train), size=8000, replace=False)
+            X_fit = X_train.iloc[svm_idx]
+            y_fit = y_tr_arr[svm_idx]
+
         t0 = time.perf_counter()
-        pipe.fit(X_train, y_tr_arr)
+        pipe.fit(X_fit, y_fit)
         train_time = time.perf_counter() - t0
         if verbose:
             print(f"    -> fitted {name} in {train_time:.2f}s", flush=True)
