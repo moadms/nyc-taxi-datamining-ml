@@ -95,6 +95,7 @@ def render_modeling_page() -> None:
         "Question 2 du sujet : « De quoi dépend la durée d'un trajet ? » "
         "Sélectionnez et paramétrez l'ensemble des modèles du cours pour comparer précision (MAE, RMSE, R²) et temps de calcul sans fuite de données.",
         section_key="regression_models" if task_type == "regression" else "classification_models",
+        expanded_defs=True,
     )
 
     tab_train, tab_colab = st.tabs(

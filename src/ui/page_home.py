@@ -1,16 +1,15 @@
-"""Home page: Équipe 10 framing, Animated Problem->Solution Intro & Visual KDD Roadmap."""
+"""Home page: NanoBanana+AI-Voice Intro Video (Problem -> Solution) BEFORE starting + Visual KDD Roadmap."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
-from src.config import FEATURE_SETS, PROJECT_META
+from src.config import FEATURE_SETS, PROJECT_META, PROJECT_ROOT
 from src.reporting import load_task_artifacts
 from src.ui.animations import render_intro_problem_solution_video
 from src.ui.styles import (
     PAGE_OPTIONS,
-    STEP_TITLES,
     render_colab_install_box,
     render_hero,
     render_section,
@@ -18,14 +17,16 @@ from src.ui.styles import (
     step_is_validated,
 )
 
+INTRO_VIDEO_PATH = PROJECT_ROOT / "assets" / "intro_nyc_taxi_kdd.mp4"
+
 _STEP_ROADMAP_DETAILS = [
-    (1, "📥", "Collecte & Audit 6D", "Upload .parquet/.csv + scan Polars : doublons, MNAR & anomalies."),
-    (2, "🧼", "Nettoyage & Seuils %", "Règles physiques fixes + suppression colonnes/lignes si NaN ≥ X%."),
-    (3, "🎲", "Échantillonnage MAD", "Comparaison Stratifié / Aléatoire / Systématique / Grappes."),
-    (4, "⚙️", "Split & Prép. Anti-Fuite", "Train/Test 80/20 PUIS Médiane, Moyenne, Auto-Skew, IQR, Encodage."),
-    (5, "🗺️", "Clustering Zones 24h", "K-Means, CAH, DBSCAN & GMM + Coude, Silhouette & Stabilité ARI."),
-    (6, "🤖", "Modèles ML Durée & Class.", "Tous les algorithmes Ch. 5 & Ch. 4 + SMOTE/ADASYN sur Train seul."),
-    (7, "🔮", "Validation & Soutenance", "Test Jours 25–31, Permutation Imp., Simulateur, Limites & Exports."),
+    (1, "📥", "Collecte & Audit 6D", "Upload .parquet/.csv + exemple concret des défauts détectés (doublons, MNAR)."),
+    (2, "🧼", "Nettoyage & Seuils %", "Règles physiques simples + suppression si % vides dépasse votre seuil."),
+    (3, "🎲", "Échantillonnage MAD", "Réduire 3,23M à 30k lignes tout en prouvant la fidélité horaire (MAD)."),
+    (4, "⚙️", "Split & Prép. Anti-Fuite", "Séparer 80/20 PUIS apprendre Médiane, Moyenne, IQR et encodage sur Train seul."),
+    (5, "🗺️", "Clustering Zones 24h", "K-Means, CAH, DBSCAN & GMM + explication et exemple de profils matin/soir."),
+    (6, "🤖", "Modèles ML & Exemples", "8 modèles du cours expliqués concrètement avec exemples chiffrés NYC Taxi."),
+    (7, "🔮", "Validation & Soutenance", "Test J25–31, facteurs clés, simulateur de course, limites & exports."),
 ]
 
 
@@ -35,9 +36,51 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
         f"Membres : {' & '.join(PROJECT_META['membres'])} • {PROJECT_META['filiere']} • Encadrant : {PROJECT_META['encadrant']}",
     )
 
-    # Interactive Problem -> Solution explainer video BEFORE starting steps
-    render_section("🎬 Avant de Commencer : Animation Problème & Solution")
-    render_intro_problem_solution_video(height=410)
+    # Real NanoBanana + AI Voice Explainer Video placed at entrance BEFORE starting Stage 1
+    render_section("🎬 Avant de Commencer : Vidéo Réelle — Taxi NYC, Problème (Voix IA) & Solution")
+    t_mp4, t_motion = st.tabs(
+        ["🎥 Vidéo Narrée (Scènes NanoBanana + Voix IA Française)", "🎞️ Scènes Interactives Problème → Solution"]
+    )
+    with t_mp4:
+        if INTRO_VIDEO_PATH.exists():
+            col_vid, col_guide = st.columns([1.45, 1])
+            with col_vid:
+                st.video(str(INTRO_VIDEO_PATH))
+            with col_guide:
+                st.markdown(
+                    """
+                    <div class="info-card" style="margin-bottom:0.6rem;">
+                    <h4>🎙️ Résumé Audio & Visuel (59s)</h4>
+                    <ul style="margin:0;padding-left:1.1rem;line-height:1.55;font-size:0.95rem;">
+                        <li><b>🚕 Contexte (0–15s) :</b> 3,47M courses/mois dans NYC — quels rythmes par quartier et quelle durée ?</li>
+                        <li><b>🚨 Problème (Voix IA) :</b> durées ≤ 0, 540k MNAR, asymétrie (moyenne faussée) et saturation RAM.</li>
+                        <li><b>⚙️ Solution KDD :</b> pipeline séquentiel anti-fuite en 7 étapes logiques guidées.</li>
+                        <li><b>🎯 Résultat :</b> profils horaires 24h + 8 modèles ML expliqués par l'exemple.</li>
+                    </ul>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    "📥 Commencer par l'Étape 1 : Collecte des Données →",
+                    type="primary",
+                    width="stretch",
+                    key="home_cta_after_video",
+                    on_click=set_nav_callback,
+                    args=(PAGE_OPTIONS[2],),
+                )
+                st.button(
+                    "🎬 Lancer le Mode Diaporama (Présentation Jury)",
+                    width="stretch",
+                    key="home_cta_diapo_top",
+                    on_click=set_nav_callback,
+                    args=(PAGE_OPTIONS[1],),
+                )
+        else:
+            st.warning("Vidéo d'introduction non encore générée : exécutez `scripts/build_intro_video.py`.")
+            render_intro_problem_solution_video(height=410)
+    with t_motion:
+        render_intro_problem_solution_video(height=410)
 
     c_prob, c_obj = st.columns([1.05, 1])
     with c_prob:
@@ -68,28 +111,11 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
             unsafe_allow_html=True,
         )
 
-    b1, b2 = st.columns(2)
-    with b1:
-        st.button(
-            "🎬 Ouvrir le Mode Diaporama (Présentation Datashow)",
-            type="primary",
-            width="stretch",
-            on_click=set_nav_callback,
-            args=(PAGE_OPTIONS[1],),
-        )
-    with b2:
-        st.button(
-            "📥 Commencer le Pipeline Interactif (Étape 1 : Collecte & Upload)",
-            width="stretch",
-            on_click=set_nav_callback,
-            args=(PAGE_OPTIONS[2],),
-        )
-
     render_colab_install_box(expanded=False)
 
-    render_section("🔒 Parcours KDD Séquentiel Organisé (7 Étapes Validées)")
+    render_section("🔒 Parcours Logique en 7 Étapes (Compréhensible Pas à Pas)")
     st.caption(
-        "Chaque étape explique le **problème concret**, la **méthode simple du cours**, puis vous permet de paramétrer et **valider** avant de passer à la suivante."
+        "Suivez l'ordre naturel ci-dessous : chaque étape commence par le **problème + exemple concret**, explique **chaque modèle utilisé**, et se **valide** pour passer à la suite."
     )
 
     cols_row1 = st.columns(4)
@@ -110,7 +136,7 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
         with target_cols[idx]:
             st.markdown(
                 f"""
-                <div class="info-card" style="min-height:142px;">
+                <div class="info-card" style="min-height:148px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                         <span style="font-weight:800;color:#0D5C34;font-size:1rem;">{s_ico} Étape {s_num}</span>
                         {badge_html}

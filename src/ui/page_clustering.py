@@ -39,6 +39,7 @@ def render_clustering_page() -> None:
         "Question 1 du sujet : « Quelles zones de NYC ont des profils horaires similaires ? » "
         "Nous construisons la distribution relative des départs sur 24h (h00–h23) par zone, puis appliquons les algorithmes du Chapitre 06.",
         section_key="clustering",
+        expanded_defs=True,
     )
 
     clean_params = st.session_state["clean_params"]

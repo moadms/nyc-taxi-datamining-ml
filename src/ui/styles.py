@@ -464,14 +464,20 @@ def render_step_problem_and_defs(
 
     sec = COURSE_SECTIONS.get(section_key)
     if sec:
-        with st.expander(f"📘 Fiches Techniques du Cours — {sec['title']} (Définitions simples)", expanded=expanded_defs):
+        with st.expander(f"📘 Explications Simples & Exemples — {sec['title']}", expanded=expanded_defs):
             cards_html = []
             for item in sec["items"]:
                 t_name = item["Technique"]
                 t_def = item["Définition Simple"]
+                t_ex = item.get("Exemple", "")
                 ico = _pick_tech_icon(t_name)
+                ex_html = (
+                    f'<div style="margin-top:7px;padding:6px 9px;background:#FFFBEB;border-left:3px solid #D97706;border-radius:6px;font-size:0.84rem;color:#78350F;line-height:1.38;"><b>💡 Exemple :</b> {t_ex}</div>'
+                    if t_ex
+                    else ""
+                )
                 cards_html.append(
-                    f'<div class="tech-card"><div class="t-head">{ico} {t_name}</div><div class="t-body">{t_def}</div></div>'
+                    f'<div class="tech-card"><div class="t-head">{ico} {t_name}</div><div class="t-body">{t_def}{ex_html}</div></div>'
                 )
             st.markdown(f'<div class="tech-grid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 

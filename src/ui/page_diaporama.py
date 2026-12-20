@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from src.config import PROJECT_META
+from src.config import PROJECT_META, PROJECT_ROOT
 from src.reporting import build_html_diaporama_deck, load_task_artifacts
 from src.ui.animations import render_intro_problem_solution_video, render_step_motion_video
 from src.ui.styles import (
@@ -223,9 +223,20 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
     idx = st.session_state["diapo_idx"]
     sl = slides[idx]
 
-    # Animation d'ouverture Probleme -> Solution directement sur la Slide 1 avant les etapes!
+    # Vidéo réelle NanoBanana + Voix IA directement sur la Slide 1 avant de démarrer les étapes!
     if idx == 0:
-        render_intro_problem_solution_video(height=410)
+        intro_mp4 = PROJECT_ROOT / "assets" / "intro_nyc_taxi_kdd.mp4"
+        if intro_mp4.exists():
+            c_v, c_s = st.columns([1.3, 1])
+            with c_v:
+                st.video(str(intro_mp4))
+            with c_s:
+                st.info(
+                    "🎙️ **Vidéo de Cadrage (NanoBanana + Voix IA)** : présente en 60s la problématique réelle sur les 3,47M courses NYC, "
+                    "les anomalies bloquantes et la solution KDD avant de passer à la collecte."
+                )
+        else:
+            render_intro_problem_solution_video(height=410)
 
     bullet_icons = ["📌", "⚙️", "✅", "📊"]
     bullets_li = "".join(f"<li>{bullet_icons[i % len(bullet_icons)]} {b}</li>" for i, b in enumerate(sl["bullets"]))
