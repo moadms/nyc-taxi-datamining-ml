@@ -246,9 +246,11 @@ def generate_markdown_report(
 
 
 def build_html_diaporama_deck(slides_data: List[Dict[str, Any]]) -> str:
-    """Export an interactive keyboard-driven HTML presentation deck starting with Subject/Objectives."""
+    """Export an interactive keyboard-driven HTML presentation deck starting with Animated Intro + Subject."""
     import html as _html
+    from src.ui.animations import build_intro_problem_solution_svg
 
+    intro_anim_html = build_intro_problem_solution_svg()
     slides_html = []
     for idx, sl in enumerate(slides_data):
         bullets_html = "".join(f"<li>{_html.escape(b)}</li>" for b in sl.get("bullets", []))
@@ -256,12 +258,14 @@ def build_html_diaporama_deck(slides_data: List[Dict[str, Any]]) -> str:
             f'<div class="kpi"><span class="kval">{_html.escape(str(k["value"]))}</span><span class="klab">{_html.escape(str(k["label"]))}</span></div>'
             for k in sl.get("kpis", [])
         )
+        anim_block = intro_anim_html if idx == 0 else ""
         slides_html.append(
             f"""
             <section class="slide {'active' if idx == 0 else ''}" data-index="{idx}">
                 <div class="badge">{_html.escape(sl.get('badge', f'Slide {idx+1}'))}</div>
                 <h1>{_html.escape(sl['title'])}</h1>
                 <p class="subtitle">{_html.escape(sl.get('subtitle', ''))}</p>
+                {anim_block}
                 {f'<div class="kpis">{kpis_html}</div>' if kpis_html else ''}
                 <ul class="bullets">{bullets_html}</ul>
                 <div class="footer">{_html.escape(PROJECT_META['equipe'])} — {' & '.join(PROJECT_META['membres'])} | {idx+1} / {len(slides_data)}</div>

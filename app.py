@@ -22,7 +22,12 @@ from src.ui.page_preprocessing import render_preprocessing_page
 from src.ui.page_quality_audit import render_quality_audit_page
 from src.ui.page_sampling_eda import render_sampling_eda_page
 from src.ui.page_validation_reports import render_validation_reports_page
-from src.ui.styles import PAGE_OPTIONS, inject_custom_css, step_is_validated
+from src.ui.styles import (
+    PAGE_OPTIONS,
+    inject_custom_css,
+    render_kdd_stepper,
+    step_is_validated,
+)
 
 st.set_page_config(
     page_title=f"{PROJECT_META['equipe']} · NYC Taxi Data Mining",
@@ -42,13 +47,16 @@ def _load_saved_audit() -> dict | None:
 
 
 def main() -> None:
-    inject_custom_css()
-
     # Safe navigation state update BEFORE radio instantiation
     if "_pending_nav" in st.session_state:
         st.session_state["nav_radio"] = st.session_state.pop("_pending_nav")
     if "nav_radio" not in st.session_state:
         st.session_state["nav_radio"] = PAGE_OPTIONS[0]
+
+    datashow_mode = st.session_state.get("datashow_mode", True)
+    in_diaporama = st.session_state.get("nav_radio") == PAGE_OPTIONS[1]
+    pres_fullscreen = bool(in_diaporama and st.session_state.get("presentation_fullscreen", False))
+    inject_custom_css(datashow_mode=datashow_mode, presentation_fullscreen=pres_fullscreen)
 
     default_parquet = resolve_parquet_path()
     saved_audit = _load_saved_audit()
@@ -58,15 +66,17 @@ def main() -> None:
         st.markdown(f"## 🚕 {PROJECT_META['equipe']}")
         st.caption(f"{' & '.join(PROJECT_META['membres'])}  \n{PROJECT_META['filiere']}")
 
+        st.toggle("📽️ Affichage Datashow (Lisible)", value=True, key="datashow_mode")
+
         page = st.radio("Navigation KDD :", PAGE_OPTIONS, key="nav_radio")
 
         st.markdown("---")
         st.markdown("### 🔒 Validation Séquentielle")
         step_names = [
             (1, "1. Collecte & Audit"),
-            (2, "2. Nettoyage"),
+            (2, "2. Nettoyage %"),
             (3, "3. Échantillonnage"),
-            (4, "4. Prétraitement & Split"),
+            (4, "4. Prép. Anti-Fuite"),
             (5, "5. Clustering Zones"),
             (6, "6. Modèles ML Durée"),
             (7, "7. Validation & Export"),
@@ -87,6 +97,11 @@ def main() -> None:
             st.metric("Courses Dataset", f"{st.session_state['quality_audit']['n_rows']:,}")
         if "X_train" in st.session_state:
             st.metric("Train / Test", f"{len(st.session_state['X_train']):,} / {len(st.session_state['X_test']):,}")
+
+    # Visual KDD horizontal roadmap stepper automatically shown above Steps 1..7
+    if page in PAGE_OPTIONS[2:]:
+        active_step = PAGE_OPTIONS.index(page) - 1
+        render_kdd_stepper(active_step)
 
     if page == PAGE_OPTIONS[0]:
         render_home_page(default_parquet, active_audit)

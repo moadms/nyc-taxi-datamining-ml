@@ -7,6 +7,7 @@ import streamlit as st
 
 from src.config import PROJECT_META
 from src.reporting import build_html_diaporama_deck, load_task_artifacts
+from src.ui.animations import render_intro_problem_solution_video, render_step_motion_video
 from src.ui.styles import (
     PAGE_OPTIONS,
     render_colab_install_box,
@@ -184,7 +185,7 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
     if "diapo_idx" not in st.session_state:
         st.session_state["diapo_idx"] = 0
 
-    col_prev, col_sel, col_next, col_dl = st.columns([1, 2.5, 1, 1.5])
+    col_prev, col_sel, col_next, col_fs, col_dl = st.columns([0.9, 2.2, 0.9, 1.2, 1.3])
     with col_prev:
         if st.button("⬅️ Précédent", width="stretch", disabled=st.session_state["diapo_idx"] == 0):
             st.session_state["diapo_idx"] -= 1
@@ -205,6 +206,11 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
         if st.button("Suivant ➡️", width="stretch", disabled=st.session_state["diapo_idx"] >= len(slides) - 1):
             st.session_state["diapo_idx"] += 1
             st.rerun()
+    with col_fs:
+        is_fs = st.session_state.get("presentation_fullscreen", False)
+        if st.button("↙️ Menu Latéral" if is_fs else "🖥️ Plein Écran", width="stretch"):
+            st.session_state["presentation_fullscreen"] = not is_fs
+            st.rerun()
     with col_dl:
         st.download_button(
             "⬇️ Diaporama HTML",
@@ -217,14 +223,19 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
     idx = st.session_state["diapo_idx"]
     sl = slides[idx]
 
-    bullets_li = "".join(f"<li>{b}</li>" for b in sl["bullets"])
+    # Animation d'ouverture Probleme -> Solution directement sur la Slide 1 avant les etapes!
+    if idx == 0:
+        render_intro_problem_solution_video(height=355)
+
+    bullet_icons = ["📌", "⚙️", "✅", "📊"]
+    bullets_li = "".join(f"<li>{bullet_icons[i % len(bullet_icons)]} {b}</li>" for i, b in enumerate(sl["bullets"]))
     st.markdown(
         f"""
         <div class="slide-card">
             <span class="slide-kicker">{sl['badge']}</span>
             <h2>{sl['title']}</h2>
-            <p style="color:#4A5550;font-size:1.05rem;">{sl['subtitle']}</p>
-            <ul>{bullets_li}</ul>
+            <p style="color:#475569;font-size:1.12rem;font-weight:500;">{sl['subtitle']}</p>
+            <ul style="list-style:none;padding-left:0.2rem;margin-top:0.8rem;">{bullets_li}</ul>
         </div>
         """,
         unsafe_allow_html=True,
@@ -235,20 +246,26 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
         for c, k in zip(cols, sl["kpis"]):
             c.metric(k["label"], k["value"])
 
-    # Live visual embedded on the matching slide
+    # Live animated flow + interactive charts on matching slides
     if idx == 2:
+        render_step_motion_video(2, height=160)
         qa = st.session_state.get("quality_audit") or quality_audit
         clean_log = st.session_state.get("cleaning_audit_log") or (qa.get("cleaning_audit_log") if qa else None)
         if clean_log:
             st.plotly_chart(plot_audit_funnel(clean_log), width="stretch")
-    elif idx == 3 and st.session_state.get("sampling_comparison") is not None:
-        st.plotly_chart(plot_sampling_mad_bars(st.session_state["sampling_comparison"]), width="stretch")
-    elif idx == 4 and st.session_state.get("cluster_results") is not None:
-        st.plotly_chart(
-            plot_cluster_hourly_profiles(st.session_state["cluster_results"]["hourly_curves"]),
-            width="stretch",
-        )
+    elif idx == 3:
+        render_step_motion_video(3, height=160)
+        if st.session_state.get("sampling_comparison") is not None:
+            st.plotly_chart(plot_sampling_mad_bars(st.session_state["sampling_comparison"]), width="stretch")
+    elif idx == 4:
+        render_step_motion_video(5, height=160)
+        if st.session_state.get("cluster_results") is not None:
+            st.plotly_chart(
+                plot_cluster_hourly_profiles(st.session_state["cluster_results"]["hourly_curves"]),
+                width="stretch",
+            )
     elif idx == 5:
+        render_step_motion_video(6, height=160)
         art = load_task_artifacts("regression_duration_pretrip")
         live_ml = st.session_state.get("live_suite")
         m_dict = (
@@ -261,6 +278,8 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
                 [{"Modèle": k, "R²": round(v["r2"], 4), "MAE (min)": round(v["mae"], 3), "RMSE (min)": round(v["rmse"], 3)} for k, v in m_dict.items()]
             ).sort_values("R²", ascending=False)
             st.dataframe(df_m, width="stretch", hide_index=True)
+    elif idx == 6:
+        render_step_motion_video(7, height=160)
     elif idx == 7:
         render_colab_install_box(expanded=True)
         st.button(

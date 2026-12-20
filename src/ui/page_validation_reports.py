@@ -25,6 +25,7 @@ from src.ui.styles import (
     PAGE_OPTIONS,
     render_colab_install_box,
     render_section,
+    render_step_problem_and_defs,
     require_step_gate,
     validate_and_go_callback,
 )
@@ -41,6 +42,13 @@ def render_validation_reports_page(quality_audit: dict | None) -> None:
 
     if not require_step_gate(6, "Étape 7 · Validation, Prédiction & Rapports"):
         return
+
+    render_step_problem_and_defs(
+        "Un bon score sur split aléatoire ne suffit pas : il faut vérifier la stabilité dans le temps, comprendre de quoi dépend la durée et reconnaître les limites du modèle.",
+        section_key="regression_models",
+        solution_text="Validation chronologique (J1–24 → J25–31), importance par permutation, simulateur relié aux clusters 24h et exports soutenance complets.",
+        step_num=7,
+    )
 
     task_key = st.session_state.get("task_key", "regression_duration_pretrip")
     cfg = FEATURE_SETS[task_key]

@@ -1,14 +1,14 @@
-"""Custom CSS, step validation gates, concise course cards, and Colab installer helpers."""
+"""Modern Datashow-ready design system, animated Problem->Solution step cards, sequential KDD gates & Colab helpers."""
 
 from __future__ import annotations
 
 from typing import Dict
 
-import pandas as pd
 import streamlit as st
 
 from src.config import ARTIFACTS_DIR, NOTEBOOKS_DIR
 from src.course_catalog import COURSE_SECTIONS
+from src.ui.animations import render_step_motion_video
 
 PAGE_OPTIONS = [
     "🏠 Accueil · Sujet, Problématique & Objectifs",
@@ -32,89 +32,303 @@ STEP_TITLES: Dict[int, str] = {
     7: "Étape 7 · Validation, Prédiction & Rapports",
 }
 
+_STEP_STEPPER_META = [
+    (1, "📥", "1. Collecte & Audit"),
+    (2, "🧼", "2. Nettoyage %"),
+    (3, "🎲", "3. Échantillon MAD"),
+    (4, "⚙️", "4. Prep Anti-Fuite"),
+    (5, "🗺️", "5. Clustering 24h"),
+    (6, "🤖", "6. Modèles ML"),
+    (7, "🔮", "7. Validation & Export"),
+]
 
-def inject_custom_css() -> None:
+_DEFAULT_SOLUTIONS = {
+    "quality": ("1", "Analyser les 6 dimensions qualité via Polars (MNAR, doublons, contrat schéma) avant d'altérer la donnée."),
+    "cleaning": ("2", "Appliquer des règles fixes reproductibles (durée, distance, vitesse, seuils % manquants) sans calcul statistique global."),
+    "sampling": ("3", "Tirer un échantillon stratifié (Heure × Jour) justifié mathématiquement par un écart MAD minimal."),
+    "preprocessing": ("4", "Séparer 80/20 d'abord, puis ajuster Médiane/Moyenne/IQR/Z-Score/Encodage uniquement sur X_train."),
+    "clustering": ("5", "Extraire les vecteurs horaires h00–h23 normalisés par zone et comparer K-Means, CAH, DBSCAN, GMM + ARI."),
+    "regression_models": ("6", "Comparer tous les algorithmes du cours (Linéaire, Ridge, Lasso, Arbre, RF, k-NN, SVR, HGB) face à la Baseline Médiane."),
+    "classification_models": ("6", "Tester Logistique, Arbre, RF, k-NN, Naive Bayes, SVM avec rééquilibrage SMOTE/ADASYN sur Train seul."),
+}
+
+
+def _pick_tech_icon(name: str) -> str:
+    low = name.lower()
+    if "colonne" in low:
+        return "🗂️"
+    if "ligne" in low or "suppression" in low:
+        return "✂️"
+    if "médiane" in low or "moyenne" in low or "skew" in low:
+        return "📊"
+    if "mode" in low or "constante" in low or "knn" in low:
+        return "🏷️"
+    if "sentinelle" in low or "mnar" in low or "indicateur" in low:
+        return "🕳️"
+    if "fuite" in low:
+        return "🛡️"
+    if "iqr" in low or "z-score" in low or "outlier" in low:
+        return "📏"
+    if "stratifié" in low or "aléatoire" in low or "systématique" in low or "grappe" in low:
+        return "🎲"
+    if "k-means" in low or "cah" in low or "dbscan" in low or "gmm" in low:
+        return "🗺️"
+    if "coude" in low or "silhouette" in low or "ari" in low:
+        return "📐"
+    if "ridge" in low or "lasso" in low or "linéaire" in low or "logistique" in low:
+        return "📈"
+    if "arbre" in low or "forest" in low or "boosting" in low:
+        return "🌳"
+    if "svr" in low or "svm" in low:
+        return "🧭"
+    if "standard" in low or "encodage" in low or "sélection" in low:
+        return "⚙️"
+    return "🔹"
+
+
+def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool = False) -> None:
+    body_size = "17px" if datashow_mode else "15px"
+    h_scale = "1.4" if datashow_mode else "1.0"
+    metric_val_size = "2.15rem" if datashow_mode else "1.65rem"
+    tab_font = "1.02rem" if datashow_mode else "0.92rem"
+    pad_top = "1.1rem" if datashow_mode else "1.5rem"
+    sidebar_hide_css = (
+        '[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }'
+        if presentation_fullscreen
+        else ""
+    )
+
     st.markdown(
-        """
+        f"""
         <style>
-            .hero-banner {
-                background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 60%, #163D1A 100%);
-                padding: 1.6rem 2rem;
-                border-radius: 14px;
+            @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap');
+
+            html, body, [class*="css"] {{
+                font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif !important;
+                font-size: {body_size};
+            }}
+            .block-container {{
+                padding-top: {pad_top} !important;
+                max-width: 1420px !important;
+            }}
+            {sidebar_hide_css}
+
+            @keyframes fadeInUp {{
+                from {{ opacity: 0; transform: translateY(10px); }}
+                to {{ opacity: 1; transform: translateY(0); }}
+            }}
+            @keyframes pulseGlow {{
+                0%, 100% {{ box-shadow: 0 0 0 0 rgba(197, 155, 39, 0.35); }}
+                50% {{ box-shadow: 0 0 0 6px rgba(197, 155, 39, 0.0); }}
+            }}
+
+            .hero-banner {{
+                background: linear-gradient(125deg, #072614 0%, #0E4A28 55%, #156237 100%);
+                padding: 1.75rem 2.2rem;
+                border-radius: 18px;
                 color: #FFFFFF;
                 margin-bottom: 1.25rem;
-                border-left: 6px solid #C59B27;
-                box-shadow: 0 6px 20px rgba(27, 94, 32, 0.16);
-            }
-            .hero-banner h1 { margin: 0; font-size: 1.95rem; font-weight: 800; color: #FFFFFF; }
-            .hero-banner p { margin: 0.4rem 0 0 0; color: #E8F5E9; font-size: 0.98rem; }
-            .section-title {
-                font-size: 1.45rem;
-                font-weight: 700;
-                color: #1B5E20;
-                border-bottom: 2px solid #C59B27;
-                padding-bottom: 0.35rem;
-                margin: 1rem 0 0.85rem 0;
-            }
-            .info-card {
-                background: #FFFFFF;
-                border: 1px solid #DFD9C8;
-                border-left: 4px solid #1B5E20;
-                border-radius: 10px;
-                padding: 0.95rem 1.15rem;
-                margin-bottom: 0.75rem;
-            }
-            .problem-box {
-                background: #FFFBEB;
-                border: 1px solid #FDE68A;
-                border-left: 5px solid #D97706;
-                border-radius: 10px;
-                padding: 0.8rem 1.1rem;
-                margin-bottom: 0.85rem;
-            }
-            .leakage-guard {
-                background: #ECFDF5;
-                border: 1px solid #A7F3D0;
-                border-left: 5px solid #1B5E20;
-                border-radius: 10px;
-                padding: 0.8rem 1.1rem;
-                margin: 0.75rem 0;
-            }
-            .slide-card {
-                background: #FFFFFF;
-                border: 1px solid #D7D2C4;
-                border-top: 5px solid #C59B27;
-                border-left: 8px solid #1B5E20;
-                border-radius: 14px;
-                padding: 1.7rem 2.1rem;
-                box-shadow: 0 8px 26px rgba(27, 94, 32, 0.10);
-                margin-bottom: 1rem;
-            }
-            .slide-kicker {
+                border-left: 8px solid #EAB308;
+                box-shadow: 0 12px 32px rgba(7, 38, 20, 0.20);
+                animation: fadeInUp .45s ease-out;
+            }}
+            .hero-kicker {{
                 display: inline-block;
-                background: #1B5E20;
-                color: #FFFFFF;
+                background: rgba(234, 179, 8, 0.18);
+                color: #FDE047;
+                border: 1px solid rgba(253, 224, 71, 0.45);
                 padding: 3px 12px;
                 border-radius: 999px;
                 font-size: 0.78rem;
+                font-weight: 800;
+                letter-spacing: 0.5px;
+                margin-bottom: 0.55rem;
+            }}
+            .hero-banner h1 {{
+                font-family: 'Space Grotesk', sans-serif !important;
+                margin: 0;
+                font-size: calc(1.75rem * {h_scale});
+                font-weight: 800;
+                color: #FFFFFF;
+                letter-spacing: -0.02em;
+            }}
+            .hero-banner p {{ margin: 0.45rem 0 0 0; color: #DCFCE7; font-size: 1.04rem; line-height: 1.45; }}
+
+            .section-title {{
+                font-family: 'Space Grotesk', sans-serif !important;
+                font-size: calc(1.28rem * {h_scale});
+                font-weight: 800;
+                color: #0D5C34;
+                border-bottom: 3px solid #EAB308;
+                padding-bottom: 0.4rem;
+                margin: 0.85rem 0 1rem 0;
+                animation: fadeInUp .35s ease-out;
+            }}
+
+            .stepper-wrap {{
+                display: grid;
+                grid-template-columns: repeat(7, minmax(0, 1fr));
+                gap: 8px;
+                margin-bottom: 1rem;
+                animation: fadeInUp .35s ease-out;
+            }}
+            .step-pill {{
+                border-radius: 11px;
+                padding: 8px 8px;
+                text-align: center;
+                font-size: 0.82rem;
                 font-weight: 700;
-                margin-bottom: 0.6rem;
-            }
-            .slide-card h2 {
-                color: #1B5E20;
-                margin: 0.25rem 0 0.6rem 0;
-                font-size: 1.7rem;
-            }
+                line-height: 1.25;
+                transition: transform .2s ease;
+            }}
+            .step-done {{ background: #ECFDF5; border: 1.5px solid #10B981; color: #065F46; }}
+            .step-active {{
+                background: linear-gradient(135deg, #0D5C34, #15803D);
+                border: 2px solid #EAB308;
+                color: #FFFFFF;
+                animation: pulseGlow 2.4s infinite;
+            }}
+            .step-open {{ background: #FFFFFF; border: 1.5px solid #86EFAC; color: #14532D; }}
+            .step-locked {{ background: #F1F5F9; border: 1.5px dashed #CBD5E1; color: #64748B; }}
+
+            .ps-grid {{
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 14px;
+                margin-bottom: 0.85rem;
+                animation: fadeInUp .4s ease-out;
+            }}
+            .problem-box {{
+                background: linear-gradient(180deg, #FFFBEB 0%, #FEF3C7 100%);
+                border: 1.5px solid #F59E0B;
+                border-left: 6px solid #D97706;
+                border-radius: 12px;
+                padding: 0.95rem 1.2rem;
+                color: #78350F;
+                font-size: 0.98rem;
+                line-height: 1.5;
+            }}
+            .solution-box {{
+                background: linear-gradient(180deg, #ECFDF5 0%, #D1FAE5 100%);
+                border: 1.5px solid #10B981;
+                border-left: 6px solid #0D5C34;
+                border-radius: 12px;
+                padding: 0.95rem 1.2rem;
+                color: #064E3B;
+                font-size: 0.98rem;
+                line-height: 1.5;
+            }}
+            .tech-grid {{
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+                gap: 10px;
+                margin-top: 6px;
+            }}
+            .tech-card {{
+                background: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-left: 4px solid #0D5C34;
+                border-radius: 10px;
+                padding: 10px 13px;
+                box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+            }}
+            .tech-card .t-head {{ font-weight: 800; color: #0D5C34; font-size: 0.95rem; margin-bottom: 4px; }}
+            .tech-card .t-body {{ color: #334155; font-size: 0.88rem; line-height: 1.4; }}
+
+            .info-card {{
+                background: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-left: 5px solid #0D5C34;
+                border-radius: 14px;
+                padding: 1.1rem 1.3rem;
+                margin-bottom: 0.85rem;
+                box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+                animation: fadeInUp .45s ease-out;
+            }}
+            .leakage-guard {{
+                background: #ECFDF5;
+                border: 1px solid #A7F3D0;
+                border-left: 5px solid #0D5C34;
+                border-radius: 10px;
+                padding: 0.9rem 1.15rem;
+                margin: 0.75rem 0;
+            }}
+            .slide-card {{
+                background: linear-gradient(180deg, #FFFFFF 0%, #FAFDFB 100%);
+                border: 1.5px solid #D1FAE5;
+                border-top: 6px solid #EAB308;
+                border-left: 9px solid #0D5C34;
+                border-radius: 18px;
+                padding: 2rem 2.4rem;
+                box-shadow: 0 14px 36px rgba(13, 92, 52, 0.12);
+                margin-bottom: 1.1rem;
+                animation: fadeInUp .4s ease-out;
+            }}
+            .slide-kicker {{
+                display: inline-block;
+                background: #0D5C34;
+                color: #FDE047;
+                padding: 4px 14px;
+                border-radius: 999px;
+                font-size: 0.85rem;
+                font-weight: 800;
+                letter-spacing: 0.4px;
+                margin-bottom: 0.7rem;
+            }}
+            .slide-card h2 {{
+                font-family: 'Space Grotesk', sans-serif !important;
+                color: #0D5C34;
+                margin: 0.2rem 0 0.65rem 0;
+                font-size: calc(1.55rem * {h_scale});
+                font-weight: 800;
+            }}
+            .slide-card li {{
+                font-size: 1.12rem;
+                line-height: 1.6;
+                margin-bottom: 0.55rem;
+                color: #1E293B;
+            }}
+
+            /* High-contrast Datashow KPI cards & interactive Tabs */
+            [data-testid="stMetric"] {{
+                background: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-top: 4px solid #0D5C34;
+                border-radius: 12px;
+                padding: 12px 14px !important;
+                box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+            }}
+            [data-testid="stMetricValue"] {{
+                font-family: 'Space Grotesk', sans-serif !important;
+                font-size: {metric_val_size} !important;
+                font-weight: 800 !important;
+                color: #0D5C34 !important;
+            }}
+            [data-testid="stTabs"] button[role="tab"] {{
+                font-size: {tab_font} !important;
+                font-weight: 700 !important;
+                padding: 8px 16px !important;
+            }}
+            .stButton > button {{
+                border-radius: 10px !important;
+                font-weight: 700 !important;
+                transition: transform .15s ease, box-shadow .15s ease !important;
+            }}
+            .stButton > button:hover {{
+                transform: translateY(-1px);
+                box-shadow: 0 6px 16px rgba(13, 92, 52, 0.16);
+            }}
         </style>
         """,
         unsafe_allow_html=True,
     )
 
 
-def render_hero(title: str, subtitle: str) -> None:
+def render_hero(title: str, subtitle: str, kicker: str = "EMSI 5IIRK-DDSI G3 · PRÉSENTATION SOUTENANCE") -> None:
     st.markdown(
         f"""
         <div class="hero-banner">
+            <span class="hero-kicker">{kicker}</span>
             <h1>{title}</h1>
             <p>{subtitle}</p>
         </div>
@@ -125,6 +339,28 @@ def render_hero(title: str, subtitle: str) -> None:
 
 def render_section(title: str) -> None:
     st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
+
+
+def render_kdd_stepper(active_step: int | None = None) -> None:
+    """Render visual 7-stage KDD roadmap header above sequential step pages."""
+    pills = []
+    for s_num, icon, short_lbl in _STEP_STEPPER_META:
+        done = step_is_validated(s_num)
+        unlocked = s_num == 1 or step_is_validated(s_num - 1)
+        if active_step == s_num:
+            cls = "step-pill step-active"
+            badge = "▶"
+        elif done:
+            cls = "step-pill step-done"
+            badge = "✅"
+        elif unlocked:
+            cls = "step-pill step-open"
+            badge = "🟢"
+        else:
+            cls = "step-pill step-locked"
+            badge = "🔒"
+        pills.append(f'<div class="{cls}">{badge} {icon}<br/>{short_lbl}</div>')
+    st.markdown(f'<div class="stepper-wrap">{"".join(pills)}</div>', unsafe_allow_html=True)
 
 
 def navigate_to(page_label: str) -> None:
@@ -165,7 +401,7 @@ def invalidate_from_step(step_num: int) -> None:
     st.session_state["validated_steps"] = validated
 
     downstream_keys = {
-        1: ["cleaning_audit_log", "clean_params", "clean_stats", "df_sample", "sampling_comparison", "sampling_config", "X_train", "X_test", "y_train", "y_test", "X_train_proc", "X_test_proc", "preprocessor", "feature_names_proc", "selection_summary", "cluster_results", "live_suite", "ml_validation"],
+        1: ["cleaning_audit_log", "cleaning_var_analysis", "clean_params", "clean_stats", "df_sample", "sampling_comparison", "sampling_config", "X_train", "X_test", "y_train", "y_test", "X_train_proc", "X_test_proc", "preprocessor", "feature_names_proc", "selection_summary", "cluster_results", "live_suite", "ml_validation"],
         2: ["df_sample", "sampling_comparison", "sampling_config", "X_train", "X_test", "y_train", "y_test", "X_train_proc", "X_test_proc", "preprocessor", "feature_names_proc", "selection_summary", "cluster_results", "live_suite", "ml_validation"],
         3: ["X_train", "X_test", "y_train", "y_test", "X_train_proc", "X_test_proc", "preprocessor", "feature_names_proc", "selection_summary", "live_suite", "ml_validation"],
         4: ["live_suite", "ml_validation"],
@@ -181,7 +417,7 @@ def require_step_gate(required_step: int, current_title: str) -> bool:
     if required_step <= 0 or step_is_validated(required_step):
         return True
 
-    target_page = PAGE_OPTIONS[required_step + 1]  # index 0=Home, 1=Diapo, 2=Step1 -> required_step + 1
+    target_page = PAGE_OPTIONS[required_step + 1]
     st.warning(
         f"🔒 **{current_title} est verrouillée.**\n\n"
         f"Selon le protocole strict KDD demandé, vous devez d'abord exécuter et **valider l'Étape {required_step}** "
@@ -196,16 +432,48 @@ def require_step_gate(required_step: int, current_title: str) -> bool:
     return False
 
 
-def render_step_problem_and_defs(problem_text: str, section_key: str, expanded_defs: bool = False) -> None:
-    """Show concise problem statement + 1-line course technique definitions."""
+def render_step_problem_and_defs(
+    problem_text: str,
+    section_key: str,
+    expanded_defs: bool = False,
+    solution_text: str = "",
+    step_num: int | None = None,
+    show_motion: bool = True,
+) -> None:
+    """Render visual Problem vs Solution cards, animated step strip, and icon-tagged course definitions."""
+    inferred_step, default_sol = _DEFAULT_SOLUTIONS.get(section_key, ("", ""))
+    sol_txt = solution_text or default_sol
+    s_id = step_num if step_num is not None else (int(inferred_step) if inferred_step.isdigit() else None)
+
     st.markdown(
-        f'<div class="problem-box"><b>🔎 Problème traité à cette étape :</b> {problem_text}</div>',
+        f"""
+        <div class="ps-grid">
+            <div class="problem-box">
+                <b>⚠️ Problème traité à cette étape :</b><br/>{problem_text}
+            </div>
+            <div class="solution-box">
+                <b>💡 Solution KDD &amp; Méthode du Cours :</b><br/>{sol_txt}
+            </div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
+
+    if show_motion and s_id is not None:
+        render_step_motion_video(s_id)
+
     sec = COURSE_SECTIONS.get(section_key)
     if sec:
         with st.expander(f"📘 Fiches Techniques du Cours — {sec['title']} (Définitions simples)", expanded=expanded_defs):
-            st.dataframe(pd.DataFrame(sec["items"]), width="stretch", hide_index=True)
+            cards_html = []
+            for item in sec["items"]:
+                t_name = item["Technique"]
+                t_def = item["Définition Simple"]
+                ico = _pick_tech_icon(t_name)
+                cards_html.append(
+                    f'<div class="tech-card"><div class="t-head">{ico} {t_name}</div><div class="t-body">{t_def}</div></div>'
+                )
+            st.markdown(f'<div class="tech-grid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
 
 def render_validation_gate(
