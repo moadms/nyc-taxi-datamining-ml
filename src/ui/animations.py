@@ -87,7 +87,7 @@ def build_intro_problem_solution_svg() -> str:
     """
 
 
-def render_intro_problem_solution_video(height: int = 380) -> None:
+def render_intro_problem_solution_video(height: int = 410) -> None:
     """Interactive animated explainer player (Problem -> Method -> Result) placed BEFORE pipeline start."""
     html = """
 <!DOCTYPE html>

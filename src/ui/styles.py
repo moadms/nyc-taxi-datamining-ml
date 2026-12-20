@@ -91,7 +91,7 @@ def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool 
     h_scale = "1.4" if datashow_mode else "1.0"
     metric_val_size = "2.15rem" if datashow_mode else "1.65rem"
     tab_font = "1.02rem" if datashow_mode else "0.92rem"
-    pad_top = "1.1rem" if datashow_mode else "1.5rem"
+    pad_top = "1.75rem" if datashow_mode else "1.5rem"
     sidebar_hide_css = (
         '[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }'
         if presentation_fullscreen
@@ -147,7 +147,7 @@ def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool 
             .hero-banner h1 {{
                 font-family: 'Space Grotesk', sans-serif !important;
                 margin: 0;
-                font-size: calc(1.75rem * {h_scale});
+                font-size: calc(1.5rem * {h_scale});
                 font-weight: 800;
                 color: #FFFFFF;
                 letter-spacing: -0.02em;

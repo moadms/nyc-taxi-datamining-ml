@@ -37,7 +37,7 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
 
     # Interactive Problem -> Solution explainer video BEFORE starting steps
     render_section("🎬 Avant de Commencer : Animation Problème & Solution")
-    render_intro_problem_solution_video(height=365)
+    render_intro_problem_solution_video(height=410)
 
     c_prob, c_obj = st.columns([1.05, 1])
     with c_prob:

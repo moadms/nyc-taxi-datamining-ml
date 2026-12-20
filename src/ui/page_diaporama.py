@@ -225,7 +225,7 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
 
     # Animation d'ouverture Probleme -> Solution directement sur la Slide 1 avant les etapes!
     if idx == 0:
-        render_intro_problem_solution_video(height=355)
+        render_intro_problem_solution_video(height=410)
 
     bullet_icons = ["📌", "⚙️", "✅", "📊"]
     bullets_li = "".join(f"<li>{bullet_icons[i % len(bullet_icons)]} {b}</li>" for i, b in enumerate(sl["bullets"]))
