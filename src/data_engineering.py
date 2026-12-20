@@ -209,10 +209,11 @@ def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
     missing_df = lf.select([pl.col(c).null_count().alias(c) for c in col_names]).collect()
     missing_dict = {c: int(missing_df[c][0]) for c in col_names}
 
-    # Exact duplicate count & 12-row preview
+    # Exact duplicate count, rows-with-null count & 12-row preview
     df_full = _read_table(path_str)
     n_unique_exact = df_full.unique().height
     n_duplicates = n_rows - n_unique_exact
+    n_rows_with_null = int(df_full.select(pl.any_horizontal(pl.all().is_null()).sum()).item()) if n_rows > 0 else 0
     preview_rows = df_full.head(12).to_pandas().astype(str).to_dict(orient="records")
     del df_full
 
@@ -271,6 +272,8 @@ def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
         "columns": col_names,
         "dtypes": {c: str(schema[c]) for c in col_names},
         "n_duplicates": int(n_duplicates),
+        "n_rows_with_null": n_rows_with_null,
+        "rows_with_null_pct": round(n_rows_with_null / max(n_rows, 1) * 100, 2),
         "missing_counts": missing_dict,
         "missing_pct": {c: round(v / max(n_rows, 1) * 100, 2) for c, v in missing_dict.items()},
         "pickup_min": str(row.get("pickup_min", "-")),
@@ -318,6 +321,17 @@ def run_full_quality_audit(parquet_path: str | Path) -> Dict[str, Any]:
     }
 
 
+PROTECTED_CORE_COLUMNS = {
+    "tpep_pickup_datetime",
+    "tpep_dropoff_datetime",
+    "duration_min",
+    "PULocationID",
+    "DOLocationID",
+    "trip_distance",
+    "fare_amount",
+}
+
+
 def load_clean_polars(
     parquet_path: str | Path,
     filter_credit_card: bool = False,
@@ -331,6 +345,11 @@ def load_clean_polars(
     max_speed: float = 80.0,
     enforce_financial_rules: bool = True,
     convert_sentinels: bool = True,
+    drop_col_missing_pct: float = 100.0,
+    protect_core_cols: bool = True,
+    row_missing_action: str = "keep",
+    max_row_missing_pct: float = 50.0,
+    drop_any_null_threshold_pct: float = 5.0,
 ) -> Tuple[pl.DataFrame, List[Dict[str, Any]]]:
     """Load Parquet/CSV via Polars and apply parameterized deterministic cleaning rules."""
     audit_log: List[Dict[str, Any]] = []
@@ -462,19 +481,179 @@ def load_clean_polars(
         }
     )
 
-    # 7. Optional target scope filter (e.g., Credit Card trips for reliable tip telemetry)
-    if filter_credit_card and "payment_type" in col_set:
+    # 6. Suppression de colonnes dépassant le seuil de valeurs manquantes (%)
+    dropped_cols: List[str] = []
+    if float(drop_col_missing_pct) < 100.0 and df_pl.height > 0:
+        n_curr = df_pl.height
+        null_counts = df_pl.select([pl.col(c).null_count().alias(c) for c in df_pl.columns]).to_dicts()[0]
+        candidates = [
+            c
+            for c, cnt in null_counts.items()
+            if (cnt / n_curr * 100.0) >= float(drop_col_missing_pct)
+            and (not protect_core_cols or c not in PROTECTED_CORE_COLUMNS)
+        ]
+        if candidates and (len(df_pl.columns) - len(candidates) >= 1):
+            dropped_cols = candidates
+            df_pl = df_pl.drop(dropped_cols)
+    if float(drop_col_missing_pct) < 100.0:
+        drop_label = ", ".join(dropped_cols) if dropped_cols else "aucune"
+        audit_log.append(
+            {
+                "etape": f"6. Suppression colonnes (NaN ≥ {drop_col_missing_pct:g}%) : {drop_label}",
+                "lignes_restantes": df_pl.height,
+                "supprimees": 0,
+                "colonnes_supprimees": dropped_cols,
+            }
+        )
+
+    # 7. Gestion des lignes contenant des valeurs manquantes (selon stratégie / seuil %)
+    n_prev = df_pl.height
+    if row_missing_action == "drop_all_any_null" and n_prev > 0:
+        df_pl = df_pl.drop_nulls()
+        audit_log.append(
+            {
+                "etape": "7. Suppression lignes avec ≥ 1 NaN (dropna strict)",
+                "lignes_restantes": df_pl.height,
+                "supprimees": n_prev - df_pl.height,
+            }
+        )
+    elif row_missing_action == "drop_above_pct" and n_prev > 0:
+        n_cols_now = max(len(df_pl.columns), 1)
+        row_miss_pct_expr = (
+            pl.sum_horizontal(pl.all().is_null().cast(pl.Float64)) / float(n_cols_now) * 100.0
+        )
+        df_pl = df_pl.filter(row_miss_pct_expr < float(max_row_missing_pct))
+        audit_log.append(
+            {
+                "etape": f"7. Suppression lignes si NaN ≥ {max_row_missing_pct:g}% des colonnes",
+                "lignes_restantes": df_pl.height,
+                "supprimees": n_prev - df_pl.height,
+            }
+        )
+    elif row_missing_action == "drop_if_dataset_pct_below" and n_prev > 0:
+        n_rows_null = int(df_pl.select(pl.any_horizontal(pl.all().is_null()).sum()).item())
+        pct_rows_null = n_rows_null / n_prev * 100.0
+        if pct_rows_null <= float(drop_any_null_threshold_pct):
+            df_pl = df_pl.drop_nulls()
+            msg = f"7. Suppression lignes NaN (taux {pct_rows_null:.1f}% ≤ {drop_any_null_threshold_pct:g}%)"
+        else:
+            msg = f"7. Lignes NaN conservées pour imputation ({pct_rows_null:.1f}% > seuil {drop_any_null_threshold_pct:g}%)"
+        audit_log.append(
+            {
+                "etape": msg,
+                "lignes_restantes": df_pl.height,
+                "supprimees": n_prev - df_pl.height,
+            }
+        )
+    else:
+        audit_log.append(
+            {
+                "etape": "7. Lignes incomplètes conservées (imputation Médiane/Moyenne/Mode sur Train seul)",
+                "lignes_restantes": df_pl.height,
+                "supprimees": 0,
+            }
+        )
+
+    # 8. Optional target scope filter (e.g., Credit Card trips for reliable tip telemetry)
+    if filter_credit_card and "payment_type" in df_pl.columns:
         n_prev = df_pl.height
         df_pl = df_pl.filter(pl.col("payment_type") == 1)
         audit_log.append(
             {
-                "etape": "6. Sélection périmètre Carte Bancaire (payment_type == 1)",
+                "etape": "8. Sélection périmètre Carte Bancaire (payment_type == 1)",
                 "lignes_restantes": df_pl.height,
                 "supprimees": n_prev - df_pl.height,
             }
         )
 
     return df_pl, audit_log
+
+
+def compute_variable_analysis_table(
+    source: str | Path | pl.DataFrame | pd.DataFrame,
+    col_drop_pct: float = 50.0,
+    row_drop_threshold_pct: float = 5.0,
+    skew_threshold: float = 0.5,
+    sample_for_stats: int = 80000,
+) -> pd.DataFrame:
+    """Compute Ch. 02 statistical analysis (mean vs median, skewness, mode, % missing) per column."""
+    if isinstance(source, (str, Path)):
+        df_pl = _read_table(source)
+    elif isinstance(source, pd.DataFrame):
+        df_pl = pl.from_pandas(source)
+    else:
+        df_pl = source
+
+    n_total = max(df_pl.height, 1)
+    samp_pd = (
+        df_pl.sample(n=min(sample_for_stats, df_pl.height), seed=42).to_pandas()
+        if df_pl.height > 0
+        else pd.DataFrame(columns=df_pl.columns)
+    )
+
+    rows: List[Dict[str, Any]] = []
+    for col in df_pl.columns:
+        dtype_str = str(df_pl.schema[col]).lower()
+        n_miss = int(df_pl[col].null_count())
+        pct_miss = round(n_miss / n_total * 100.0, 2)
+        is_dt = "datetime" in dtype_str or "date" in dtype_str
+        is_num = any(k in dtype_str for k in ("int", "float", "decimal")) and not col.endswith("ID")
+
+        if is_dt:
+            nature = "Temporelle"
+            mean_v = median_v = std_v = skew_v = None
+            mode_v = "-"
+        elif is_num:
+            nature = "Quantitative"
+            non_null = df_pl[col].drop_nulls().cast(pl.Float64)
+            mean_v = round(float(non_null.mean()), 3) if non_null.len() > 0 else None
+            median_v = round(float(non_null.median()), 3) if non_null.len() > 0 else None
+            std_v = round(float(non_null.std()), 3) if non_null.len() > 1 else None
+            s_pd = pd.to_numeric(samp_pd[col], errors="coerce").dropna() if col in samp_pd.columns else pd.Series(dtype=float)
+            skew_v = round(float(s_pd.skew()), 3) if len(s_pd) >= 3 and s_pd.nunique() > 1 else 0.0
+            mode_s = s_pd.mode()
+            mode_v = f"{float(mode_s.iloc[0]):.2f}" if not mode_s.empty else "-"
+        else:
+            nature = "Qualitative / ID"
+            mean_v = median_v = std_v = skew_v = None
+            if col in samp_pd.columns and not samp_pd[col].dropna().empty:
+                mode_v = str(samp_pd[col].dropna().mode().iloc[0])
+            else:
+                mode_v = "-"
+
+        # Course recommendation (Chapter 02 Slide 34 & 37)
+        if pct_miss >= float(col_drop_pct):
+            rec = f"🗑️ Supprimer colonne (≥ {col_drop_pct:g}%)"
+        elif pct_miss == 0.0:
+            rec = "✅ Complète (0% NaN)"
+        elif pct_miss <= float(row_drop_threshold_pct) and nature != "Temporelle":
+            if nature == "Quantitative" and skew_v is not None and abs(skew_v) > float(skew_threshold):
+                rec = f"✂️ Dropna acceptable (≤ {row_drop_threshold_pct:g}%) ou Médiane"
+            else:
+                rec = f"✂️ Dropna acceptable (≤ {row_drop_threshold_pct:g}%) ou Imputer"
+        elif nature == "Qualitative / ID":
+            rec = "🏷️ Imputer Mode ou Constante « Inconnue »"
+        elif skew_v is not None and abs(skew_v) > float(skew_threshold):
+            rec = "📊 Imputer par Médiane (asymétrique / moyenne ≠ médiane)"
+        else:
+            rec = "📏 Imputer par Moyenne (distribution symétrique)"
+
+        rows.append(
+            {
+                "Variable": col,
+                "Nature": nature,
+                "Manquants": n_miss,
+                "% Manquants": pct_miss,
+                "Moyenne": mean_v,
+                "Médiane": median_v,
+                "Écart-type": std_v,
+                "Asymétrie (Skew)": skew_v,
+                "Mode": mode_v,
+                "Recommandation Cours (Ch. 02)": rec,
+            }
+        )
+
+    return pd.DataFrame(rows)
 
 
 def load_and_clean_deterministic(

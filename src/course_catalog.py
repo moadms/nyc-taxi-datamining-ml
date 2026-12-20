@@ -17,12 +17,14 @@ COURSE_SECTIONS: Dict[str, Dict[str, List[Dict[str, str]]]] = {
         ],
     },
     "cleaning": {
-        "title": "🧼 Règles de Nettoyage Déterministes (Chapitre 02 — Avant Split)",
+        "title": "🧼 Règles de Nettoyage & Gestion des Manquants (Chapitre 02 — Avant Split)",
         "items": [
-            {"Technique": "Suppression Doublons", "Définition Simple": "Évite qu'une course répétée pèse double dans les moyennes et modèles."},
-            {"Technique": "Filtrage Hors Domaine", "Définition Simple": "Retire les erreurs de capteur/compteur (durée ≤ 0 ou extrême, distance ≤ 0)."},
-            {"Technique": "Sentinelles → NaN", "Définition Simple": "Convertit les faux codes (ex. RatecodeID=99, passagers=0) en valeurs manquantes propres."},
-            {"Technique": "Indicateur MNAR", "Définition Simple": "Crée un drapeau binaire quand des champs manquent ensemble pour une cause métier connue."},
+            {"Technique": "Suppression Doublons & Hors Domaine", "Définition Simple": "Retire les lignes identiques et valeurs physiquement impossibles (durée ≤ 0, distance ≤ 0) avant toute statistique."},
+            {"Technique": "Sentinelles → NaN & Indicateur MNAR", "Définition Simple": "Transforme les faux codes (ex. RatecodeID=99, passagers=0) en vrais NaN pour éviter de fausser la moyenne."},
+            {"Technique": "Suppression Colonne (Seuil %)", "Définition Simple": "Supprime une colonne si son % de valeurs manquantes atteint un seuil élevé (ex. ≥ 30% ou 50% — colonne presque vide)."},
+            {"Technique": "Suppression Lignes (Seuil % / < 5%)", "Définition Simple": "Retire les lignes très incomplètes (≥ seuil %) ou toutes les lignes à NaN si très peu sont touchées (ex. ≤ 5%)."},
+            {"Technique": "Moyenne vs Médiane (Règle Ch. 02)", "Définition Simple": "Moyenne si la variable est symétrique sans extrêmes ; Médiane dès qu'elle est asymétrique (moyenne ≫ médiane)."},
+            {"Technique": "Mode / Constante (« Inconnue »)", "Définition Simple": "Pour les variables qualitatives, remplace les manquants par la modalité la plus fréquente ou la catégorie « Inconnue »."},
         ],
     },
     "sampling": {
@@ -35,14 +37,15 @@ COURSE_SECTIONS: Dict[str, Dict[str, List[Dict[str, str]]]] = {
         ],
     },
     "preprocessing": {
-        "title": "⚙️ Prétraitement & Sélection Sans Fuite (Chapitre 02 — Fit sur Train seul)",
+        "title": "⚙️ Prétraitement, Analyse Statistique & Sélection Sans Fuite (Chapitre 02 — Fit sur Train seul)",
         "items": [
-            {"Technique": "Règle d'Or Anti-Fuite", "Définition Simple": "Séparer Train/Test AVANT de calculer moyennes, médianes, bornes IQR ou écarts-types."},
-            {"Technique": "Détection IQR", "Définition Simple": "Repère les valeurs extrêmes hors de [Q1 − k·IQR ; Q3 + k·IQR] pour les plafonner ou filtrer."},
-            {"Technique": "Imputation (Médiane / Moyenne / Mode)", "Définition Simple": "Remplace les trous par la médiane (distribution asymétrique) ou la moyenne/mode apprises sur Train."},
-            {"Technique": "Encodage (One-Hot / Fréquence / Target)", "Définition Simple": "Transforme les catégories en nombres sans créer d'ordre artificiel ; TargetEncoder encode chaque couple origine-destination."},
-            {"Technique": "Standardisation / Normalisation", "Définition Simple": "StandardScaler (z=(x−μ)/σ) ou MinMaxScaler ([0,1]) évitent qu'une grande échelle écrase les autres."},
-            {"Technique": "Sélection (Filtre / Wrapper RFE / Embarquée)", "Définition Simple": "Écarte le bruit : Filtres (statistiques), Wrapper RFE (pas à pas), Embarquée (Lasso L1 / Random Forest)."},
+            {"Technique": "Règle d'Or Anti-Fuite", "Définition Simple": "Séparer Train/Test AVANT de calculer moyennes, médianes, bornes IQR/Z-Score ou écarts-types."},
+            {"Technique": "Détection Outliers (IQR vs Z-Score)", "Définition Simple": "IQR ([Q1−k·IQR ; Q3+k·IQR]) résiste aux asymétries ; Z-Score (μ ± k·σ) convient aux distributions proches de la normale."},
+            {"Technique": "Imputation Médiane / Moyenne / Auto-Skew", "Définition Simple": "Choisit la Médiane si asymétrique (|skew| > seuil), la Moyenne si symétrique, ou ajuste automatiquement par colonne sur Train."},
+            {"Technique": "Mode, Constante & KNNImputer", "Définition Simple": "Mode ou constante (« Inconnue ») pour les catégories ; KNNImputer estime les vides à partir des k voisins les plus proches."},
+            {"Technique": "Indicateur de Manquance (MNAR)", "Définition Simple": "Ajoute une colonne binaire (0/1) signalant qu'une valeur manquait avant imputation."},
+            {"Technique": "Encodage & Mise à l'échelle", "Définition Simple": "One-Hot / TargetEncoder sans ordre artificiel ; StandardScaler / MinMax / RobustScaler évitent qu'une échelle domine."},
+            {"Technique": "Sélection (Filtre / Wrapper RFE / Embarquée)", "Définition Simple": "Écarte le bruit sur Train seul : Filtres (MI/ANOVA), Wrapper (RFE), Embarquée (Lasso L1 / Random Forest)."},
         ],
     },
     "clustering": {

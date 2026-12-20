@@ -21,6 +21,7 @@ from src.clustering import build_hourly_zone_profiles, compute_cluster_stability
 from src.config import FEATURE_SETS
 from src.data_engineering import (
     compute_sampling_fidelity_mad,
+    compute_variable_analysis_table,
     load_clean_polars,
     run_full_quality_audit,
     sample_dataset,
@@ -28,7 +29,14 @@ from src.data_engineering import (
 from src.evaluation import compute_classification_metrics, compute_regression_metrics
 from src.feature_engineering import build_trip_features, prepare_modeling_data
 from src.modeling import build_full_pipeline, get_classification_models, get_regression_models
-from src.preprocessing import IQROutlierCapper, ZoneFrequencyEncoder, build_preprocessor
+from src.preprocessing import (
+    IQROutlierCapper,
+    SkewAdaptiveImputer,
+    ZoneFrequencyEncoder,
+    ZScoreOutlierCapper,
+    build_preprocessor,
+    compute_train_imputation_diagnostics,
+)
 from src.reporting import build_html_diaporama_deck
 
 
@@ -247,6 +255,107 @@ class TestDataMiningPipeline(unittest.TestCase):
             [{"badge": "SLIDE 1", "title": "Taxis de New York", "subtitle": "Problématique", "bullets": ["Obj 1"], "kpis": []}]
         )
         self.assertIn("Taxis de New York", html_deck)
+
+    def test_percentage_based_missing_column_and_row_suppression(self):
+        df = _make_synthetic_taxi_df(100)
+        # Set ~50% NaNs in passenger_count & RatecodeID
+        df.loc[:49, "passenger_count"] = np.nan
+        df.loc[:49, "RatecodeID"] = np.nan
+        with tempfile.TemporaryDirectory() as td:
+            csv_path = Path(td) / "missing_thresh.csv"
+            df.drop(columns=["duration_min", "speed_mph"]).to_csv(csv_path, index=False)
+
+            diag = compute_variable_analysis_table(csv_path, col_drop_pct=40.0, row_drop_threshold_pct=5.0)
+            self.assertIn("Recommandation Cours (Ch. 02)", diag.columns)
+            pc_rec = diag.loc[diag["Variable"] == "passenger_count", "Recommandation Cours (Ch. 02)"].iloc[0]
+            self.assertIn("Supprimer colonne", pc_rec)
+
+            # 1) Column deletion when % missing >= 40%
+            df_col_drop, _ = load_clean_polars(csv_path, drop_col_missing_pct=40.0, protect_core_cols=True)
+            self.assertNotIn("passenger_count", df_col_drop.columns)
+            self.assertNotIn("RatecodeID", df_col_drop.columns)
+            self.assertIn("duration_min", df_col_drop.columns)
+
+            # Ensure downstream prepare_modeling_data still succeeds without dropped optional cols
+            X_pre, y_pre, _ = prepare_modeling_data(df_col_drop.to_pandas(), task_key="regression_duration_pretrip")
+            self.assertNotIn("passenger_count", X_pre.columns)
+            self.assertEqual(len(X_pre), len(y_pre))
+
+            # 2) Conditional drop_if_dataset_pct_below: >= 50% > 5% => keeps all domain-valid rows!
+            df_base, _ = load_clean_polars(
+                csv_path, max_speed=500.0, drop_col_missing_pct=100.0, row_missing_action="keep"
+            )
+            self.assertEqual(df_base.height, 100)
+
+            df_kept, _ = load_clean_polars(
+                csv_path, max_speed=500.0, drop_col_missing_pct=100.0, row_missing_action="drop_if_dataset_pct_below", drop_any_null_threshold_pct=5.0
+            )
+            self.assertEqual(df_kept.height, 100)
+
+            # Conditional drop_if_dataset_pct_below: <= 80% => drops all rows with >= 1 NaN!
+            df_dropped_cond, _ = load_clean_polars(
+                csv_path, max_speed=500.0, drop_col_missing_pct=100.0, row_missing_action="drop_if_dataset_pct_below", drop_any_null_threshold_pct=80.0
+            )
+            self.assertLess(df_dropped_cond.height, 60)
+
+            # 3) Row missing above % threshold (2+ nulls out of 22 cols = 9.09% -> threshold 8.0% removes rows 0..49)
+            df_row_pct, _ = load_clean_polars(
+                csv_path, max_speed=500.0, drop_col_missing_pct=100.0, row_missing_action="drop_above_pct", max_row_missing_pct=8.0
+            )
+            self.assertLessEqual(df_row_pct.height, 50)
+
+    def test_skew_adaptive_knn_and_zscore_imputation_leak_free(self):
+        # Symmetric col A (values ~10..20) vs heavily right-skewed col B (mostly 1, extreme 1000)
+        X_tr = pd.DataFrame(
+            {
+                "sym": [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, np.nan, 15.0],
+                "skewed": [1.0, 1.0, 2.0, 1.0, 2.0, 1.0, np.nan, 500.0],
+            }
+        )
+        X_te = pd.DataFrame({"sym": [np.nan, 1e6], "skewed": [np.nan, 1e6]})
+
+        imp = SkewAdaptiveImputer(skew_threshold=0.5, add_indicator=True).fit(X_tr)
+        # Symmetric col selects mean (15.0), skewed col selects median (1.0)
+        self.assertAlmostEqual(imp.fill_values_[0], float(X_tr["sym"].dropna().mean()), places=5)
+        self.assertAlmostEqual(imp.fill_values_[1], float(X_tr["skewed"].dropna().median()), places=5)
+        tr_out = imp.transform(X_tr)
+        te_out = imp.transform(X_te)
+        # Test extreme 1e6 must NOT alter imputed train fill values for Test NaNs
+        self.assertAlmostEqual(te_out[0, 0], imp.fill_values_[0], places=5)
+        self.assertAlmostEqual(te_out[0, 1], imp.fill_values_[1], places=5)
+        self.assertEqual(tr_out.shape[1], 4)  # 2 cols + 2 missing indicators
+
+        zcap = ZScoreOutlierCapper(factor=1.5).fit(pd.DataFrame({"v": [10.0, 11.0, 12.0, 9.0, 8.0]}))
+        capped_te = zcap.transform(pd.DataFrame({"v": [1000.0]}))
+        self.assertLess(capped_te[0, 0], 20.0)
+
+        df_full = _make_synthetic_taxi_df(120)
+        df_full.loc[:10, "passenger_count"] = np.nan
+        df_full.loc[:10, "RatecodeID"] = np.nan
+        X_mod, y_mod, cfg = prepare_modeling_data(df_full, task_key="regression_duration_pretrip")
+        X_m_tr, X_m_te, y_m_tr, _ = train_test_split(X_mod, y_mod, test_size=0.2, random_state=42)
+
+        diag_tr = compute_train_imputation_diagnostics(X_m_tr, cfg["numeric_features"], cfg["categorical_features"])
+        self.assertFalse(diag_tr.empty)
+
+        for strat in ("auto_skew", "knn", "constant"):
+            prep = build_preprocessor(
+                numeric_features=cfg["numeric_features"],
+                zone_features=cfg["zone_features"],
+                categorical_features=cfg["categorical_features"],
+                zone_target_features=[],
+                outlier_method="zscore_cap",
+                impute_strategy=strat,
+                cat_impute_strategy="constant",
+                cat_fill_value="Inconnue",
+                add_missing_indicator=(strat != "knn"),
+            )
+            tr_arr = prep.fit_transform(X_m_tr, y_m_tr)
+            te_arr = prep.transform(X_m_te)
+            self.assertEqual(int(np.isnan(tr_arr).sum()), 0)
+            self.assertEqual(int(np.isnan(te_arr).sum()), 0)
+            names = list(prep.get_feature_names_out())
+            self.assertTrue(any("Inconnue" in str(n) for n in names))
 
 
 if __name__ == "__main__":

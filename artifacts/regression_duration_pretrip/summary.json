@@ -1,7 +1,7 @@
 {
   "task_key": "regression_duration_pretrip",
   "task_type": "regression",
-  "saved_at": "2026-12-20T17:31:36",
+  "saved_at": "2026-12-20T18:11:39",
   "model_files": {
     "Régression Linéaire": "regression_lineaire.joblib",
     "Ridge (L2)": "ridge_l2.joblib",
@@ -23,7 +23,7 @@
       "train_r2": 0.8056170108067676,
       "train_rmse": 4.998404765099423,
       "overfit_gap_r2": 0.21677792799479112,
-      "train_time_s": 1.212
+      "train_time_s": 0.325
     },
     "Ridge (L2)": {
       "mae": 4.563006714826948,
@@ -39,7 +39,7 @@
       "train_r2": 0.8069070077003545,
       "train_rmse": 4.98179153162227,
       "overfit_gap_r2": 0.2180488825736827,
-      "train_time_s": 0.297
+      "train_time_s": 0.223
     },
     "Arbre de Régression": {
       "mae": 4.367229580106967,
@@ -55,7 +55,7 @@
       "train_r2": 0.763057619647981,
       "train_rmse": 5.518533296756724,
       "overfit_gap_r2": 0.15079532351936897,
-      "train_time_s": 0.376
+      "train_time_s": 0.334
     },
     "HistGradientBoosting": {
       "mae": 3.9370614979150553,
@@ -71,7 +71,7 @@
       "train_r2": 0.8256915381230822,
       "train_rmse": 4.7332727288090535,
       "overfit_gap_r2": 0.1323855442891222,
-      "train_time_s": 6.143
+      "train_time_s": 1.466
     }
   },
   "cv_results": {},

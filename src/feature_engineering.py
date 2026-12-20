@@ -50,21 +50,29 @@ def build_trip_features(df: pd.DataFrame) -> pd.DataFrame:
     ).astype(int)
 
     # Spatial & business indicator features
-    out["same_zone"] = (out["PULocationID"] == out["DOLocationID"]).astype(int)
-    out["pu_do_pair"] = (
-        out["PULocationID"].astype(str) + "_" + out["DOLocationID"].astype(str)
-    )
-    out["is_airport_zone"] = (
-        out["PULocationID"].isin(AIRPORT_ZONE_IDS)
-        | out["DOLocationID"].isin(AIRPORT_ZONE_IDS)
-    ).astype(int)
+    if {"PULocationID", "DOLocationID"}.issubset(out.columns):
+        out["same_zone"] = (out["PULocationID"] == out["DOLocationID"]).astype(int)
+        out["pu_do_pair"] = (
+            out["PULocationID"].astype(str) + "_" + out["DOLocationID"].astype(str)
+        )
+        out["is_airport_zone"] = (
+            out["PULocationID"].isin(AIRPORT_ZONE_IDS)
+            | out["DOLocationID"].isin(AIRPORT_ZONE_IDS)
+        ).astype(int)
+    else:
+        out["same_zone"] = 0
+        out["pu_do_pair"] = "0_0"
+        out["is_airport_zone"] = 0
 
     if "tolls_amount" in out.columns:
         out["has_tolls"] = (out["tolls_amount"].fillna(0) > 0).astype(int)
     else:
         out["has_tolls"] = 0
 
-    out["is_flex_fare_missing"] = (out.get("payment_type", 1) == 0).astype(int)
+    if "payment_type" in out.columns:
+        out["is_flex_fare_missing"] = (out["payment_type"] == 0).astype(int)
+    else:
+        out["is_flex_fare_missing"] = 0
 
     # Normalize categorical column types cleanly for ColumnTransformer
     if "VendorID" in out.columns:
@@ -111,12 +119,11 @@ def prepare_modeling_data(
         raise ValueError(f"Target builder non implémenté pour {task_key}")
 
     zone_target_cols = cfg.get("zone_target_features", [])
-    # Keep unique feature list preserving order
     raw_cols = (
-        cfg["numeric_features"]
-        + cfg["zone_features"]
-        + zone_target_cols
-        + cfg["categorical_features"]
+        [c for c in cfg["numeric_features"] if c in featured.columns]
+        + [c for c in cfg["zone_features"] if c in featured.columns]
+        + [c for c in zone_target_cols if c in featured.columns]
+        + [c for c in cfg["categorical_features"] if c in featured.columns]
     )
     feature_cols = list(dict.fromkeys(raw_cols))
     X = featured[feature_cols].copy()

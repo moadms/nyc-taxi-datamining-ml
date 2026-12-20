@@ -8,11 +8,14 @@ import plotly.express as px
 import streamlit as st
 from sklearn.model_selection import train_test_split
 
-from src.balancing import inspect_resampling_effect
 from src.config import FEATURE_SETS
 from src.feature_engineering import prepare_modeling_data
 from src.feature_selection import compute_all_selection_rankings, find_high_correlation_pairs
-from src.preprocessing import build_preprocessor, compute_iqr_diagnostics
+from src.preprocessing import (
+    build_preprocessor,
+    compute_iqr_diagnostics,
+    compute_train_imputation_diagnostics,
+)
 from src.ui.styles import (
     PAGE_OPTIONS,
     invalidate_from_step,
@@ -21,7 +24,7 @@ from src.ui.styles import (
     render_validation_gate,
     require_step_gate,
 )
-from src.visualizations import plot_class_balance_comparison, plot_skewness_before_after
+from src.visualizations import plot_skewness_before_after
 
 
 def render_preprocessing_page() -> None:
@@ -69,19 +72,47 @@ def render_preprocessing_page() -> None:
 
         with c2:
             outlier_mode = st.selectbox(
-                "Traitement Outliers (IQR sur Train seul) :",
-                options=["iqr_cap", "iqr_trim_train", "none"],
+                "Traitement Outliers (appris sur X_train seul) :",
+                options=["iqr_cap", "zscore_cap", "iqr_trim_train", "none"],
                 format_func=lambda m: {
-                    "iqr_cap": "Plafonnement IQR [Q1−k·IQR ; Q3+k·IQR] (Recommandé)",
-                    "iqr_trim_train": "Suppression lignes extrêmes sur X_train uniquement",
+                    "iqr_cap": "Plafonnement IQR [Q1−k·IQR ; Q3+k·IQR] (Recommandé asymétrique)",
+                    "zscore_cap": "Plafonnement Z-Score [μ−k·σ ; μ+k·σ] (Si proche de normale)",
+                    "iqr_trim_train": "Suppression lignes extrêmes (IQR sur X_train seul)",
                     "none": "Conserver tel quel",
                 }[m],
             )
-            iqr_k = st.slider("Facteur IQR (k) :", 1.5, 4.0, 3.0, 0.5)
+            iqr_k = st.slider("Facteur k (IQR ou Z-Score) :", 1.5, 4.0, 3.0, 0.5)
             impute_strategy = st.selectbox(
-                "Imputation valeurs manquantes :",
-                options=["median", "mean"],
-                format_func=lambda s: "Médiane (Recommandé si asymétrique)" if s == "median" else "Moyenne",
+                "Imputation Numérique (fit sur X_train seul) :",
+                options=["median", "mean", "auto_skew", "most_frequent", "constant", "knn"],
+                format_func=lambda s: {
+                    "median": "Médiane (Recommandé si asymétrique / moyenne ≠ médiane)",
+                    "mean": "Moyenne (Si distribution symétrique sans extrêmes)",
+                    "auto_skew": "Automatique selon Asymétrie (Moyenne si |skew| ≤ seuil, sinon Médiane)",
+                    "most_frequent": "Mode (Valeur la plus fréquente)",
+                    "constant": "Constante fixe (ex. 0)",
+                    "knn": "KNNImputer (Imputation par k voisins les plus proches)",
+                }[s],
+            )
+            skew_threshold = 0.5
+            impute_constant_num = 0.0
+            knn_neighbors = 5
+            if impute_strategy == "auto_skew":
+                skew_threshold = st.slider("Seuil |Skewness| Moyenne ↔ Médiane :", 0.1, 2.0, 0.5, 0.1)
+            elif impute_strategy == "constant":
+                impute_constant_num = float(st.number_input("Valeur constante numérique :", value=0.0, step=1.0))
+            elif impute_strategy == "knn":
+                knn_neighbors = int(st.slider("Nombre de voisins k (KNNImputer) :", 3, 15, 5, 1))
+
+            cat_impute_strategy = st.selectbox(
+                "Imputation Qualitative (Catégories) :",
+                options=["most_frequent", "constant"],
+                format_func=lambda s: "Mode (Modalité la plus fréquente)" if s == "most_frequent" else "Constante (« Inconnue »)",
+            )
+            add_missing_ind = st.checkbox(
+                "Ajouter drapeau binaire MissingIndicator (MNAR)",
+                value=False,
+                help="Conserve un indicateur 0/1 indiquant si une variable numérique manquait avant imputation.",
             )
 
         with c3:
@@ -159,20 +190,51 @@ def render_preprocessing_page() -> None:
                     X_train = X_train.loc[keep_mask].reset_index(drop=True)
                     y_train = y_train.loc[keep_mask].reset_index(drop=True)
 
+            active_num = [c for c in cfg["numeric_features"] if c in X_train.columns]
+            active_zone = [c for c in cfg["zone_features"] if c in X_train.columns]
+            active_zone_te = [c for c in zone_target_feats if c in X_train.columns]
+            active_cat = [c for c in cfg["categorical_features"] if c in X_train.columns]
+
+            if outlier_mode in ("iqr_cap", "zscore_cap"):
+                out_method_arg = outlier_mode
+            else:
+                out_method_arg = "none"
+
             prep = build_preprocessor(
-                numeric_features=cfg["numeric_features"],
-                zone_features=cfg["zone_features"],
-                categorical_features=cfg["categorical_features"],
-                zone_target_features=zone_target_feats,
-                outlier_method="iqr_cap" if outlier_mode == "iqr_cap" else "none",
+                numeric_features=active_num,
+                zone_features=active_zone,
+                categorical_features=active_cat,
+                zone_target_features=active_zone_te,
+                outlier_method=out_method_arg,
                 iqr_factor=iqr_k,
                 impute_strategy=impute_strategy,
+                skew_threshold=skew_threshold,
+                impute_constant_num=impute_constant_num,
+                knn_neighbors=knn_neighbors,
+                cat_impute_strategy=cat_impute_strategy,
+                cat_fill_value="Inconnue",
+                add_missing_indicator=add_missing_ind,
                 skew_method=skew_method,
                 scaler_method=scaler_method,
             )
             X_tr_proc = prep.fit_transform(X_train, y_train)
             X_te_proc = prep.transform(X_test)
             feat_names = list(prep.get_feature_names_out())
+
+            # Collect SkewAdaptiveImputer decisions if active
+            skew_decisions = []
+            if impute_strategy == "auto_skew" and "num" in prep.named_transformers_:
+                imp_step = prep.named_transformers_["num"].named_steps.get("imputer")
+                if hasattr(imp_step, "strategies_"):
+                    skew_decisions = [
+                        {
+                            "Variable": active_num[j],
+                            "Skewness (Train)": round(imp_step.skewness_.get(j, 0.0), 3),
+                            "Décision Appliquée": imp_step.strategies_.get(j, ""),
+                            "Valeur d'Imputation": round(imp_step.fill_values_.get(j, 0.0), 3),
+                        }
+                        for j in range(len(active_num))
+                    ]
 
             invalidate_from_step(4)
             st.session_state["task_key"] = task_key
@@ -191,10 +253,16 @@ def render_preprocessing_page() -> None:
                 "outlier_mode": outlier_mode,
                 "iqr_factor": iqr_k,
                 "impute_strategy": impute_strategy,
+                "skew_threshold": skew_threshold,
+                "cat_impute_strategy": cat_impute_strategy,
+                "add_missing_indicator": add_missing_ind,
                 "scaler_method": scaler_method,
                 "skew_method": skew_method,
                 "use_te": use_te,
                 "trimmed_train_rows": trimmed_n,
+                "active_num_features": active_num,
+                "active_cat_features": active_cat,
+                "skew_decisions": skew_decisions,
             }
             st.success(
                 f"✅ Pipeline ajusté sur X_train ({len(X_train):,} lignes) → {X_tr_proc.shape[1]} features encodées | "
@@ -217,11 +285,16 @@ def render_preprocessing_page() -> None:
         m3.metric("Features Encodées", f"{X_tr_proc.shape[1]}")
         m4.metric("NaN après Pipeline", f"{int(np.isnan(X_tr_proc).sum())}")
 
-        t_iqr, t_sel, t_prev = st.tabs(
-            ["📦 Outliers IQR & Skewness (Train)", "🎯 Sélection Variables (Ch. 02)", "📄 Aperçu Matrice Transformée"]
+        t_iqr, t_imp, t_sel, t_prev = st.tabs(
+            [
+                "📦 Outliers IQR & Skewness (Train)",
+                "📊 Analyse Moyenne vs Médiane & Imputation (Train)",
+                "🎯 Sélection Variables (Ch. 02)",
+                "📄 Aperçu Matrice Transformée",
+            ]
         )
         with t_iqr:
-            iqr_df = compute_iqr_diagnostics(X_train, active_cfg["numeric_features"], factor=iqr_k)
+            iqr_df = compute_iqr_diagnostics(X_train, [c for c in active_cfg["numeric_features"] if c in X_train.columns], factor=iqr_k)
             st.dataframe(iqr_df, width="stretch", hide_index=True)
             num_for_skew = [c for c in ["trip_distance", "speed_mph", "passenger_count"] if c in X_train.columns]
             if num_for_skew:
@@ -229,6 +302,20 @@ def render_preprocessing_page() -> None:
                 raw_s = pd.to_numeric(X_train[col_sk], errors="coerce").dropna()
                 fig_sk = plot_skewness_before_after(raw_s, np.log1p(np.maximum(raw_s, 0)), col_sk, "Log1p")
                 st.plotly_chart(fig_sk, width="stretch")
+
+        with t_imp:
+            p_cfg = st.session_state.get("prep_config", {})
+            st.markdown("#### 📊 Statistiques apprises sur `X_train` uniquement (Moyenne vs Médiane vs Mode)")
+            imp_diag_df = compute_train_imputation_diagnostics(
+                X_train,
+                p_cfg.get("active_num_features", [c for c in active_cfg["numeric_features"] if c in X_train.columns]),
+                p_cfg.get("active_cat_features", [c for c in active_cfg["categorical_features"] if c in X_train.columns]),
+                skew_threshold=p_cfg.get("skew_threshold", 0.5),
+            )
+            st.dataframe(imp_diag_df, width="stretch", hide_index=True)
+            if p_cfg.get("skew_decisions"):
+                st.success("✅ **Décisions appliquées par Auto-Skew sur `X_train` (Moyenne si symétrique, Médiane si asymétrique) :**")
+                st.dataframe(pd.DataFrame(p_cfg["skew_decisions"]), width="stretch", hide_index=True)
 
         with t_sel:
             if st.button("🔍 Classer les Variables (Filtres MI/F + Wrapper RFE + Embarquée L1/RF)", width="stretch"):

@@ -211,7 +211,11 @@ def render_validation_reports_page(quality_audit: dict | None) -> None:
                 feat["pickup_dayofweek"] = pickup_dow
                 feat["is_weekend"] = int(pickup_dow >= 5)
                 zone_t_cols = cfg.get("zone_target_features", [])
-                req_cols = list(dict.fromkeys(cfg["numeric_features"] + cfg["zone_features"] + zone_t_cols + cfg["categorical_features"]))
+                req_cols = [
+                    c
+                    for c in dict.fromkeys(cfg["numeric_features"] + cfg["zone_features"] + zone_t_cols + cfg["categorical_features"])
+                    if c in X_train.columns
+                ]
                 X_in = feat[req_cols]
 
                 if cfg["task_type"] == "classification":
