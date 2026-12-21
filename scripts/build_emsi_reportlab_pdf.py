@@ -124,6 +124,7 @@ def _callout_box(title: str, body_html: str, bg_color, border_color, title_color
     t.setStyle(
         TableStyle(
             [
+                ("NOSPLIT", (0, 0), (-1, -1)),
                 ("BACKGROUND", (0, 0), (-1, -1), bg_color),
                 ("LINEBEFORE", (0, 0), (0, -1), 3.5, border_color),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
