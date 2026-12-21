@@ -68,26 +68,12 @@ def main() -> None:
 
         st.toggle("📽️ Affichage Datashow (Lisible)", value=True, key="datashow_mode")
 
-        page = st.radio("Navigation KDD :", PAGE_OPTIONS, key="nav_radio")
+        page = st.radio("Navigation :", PAGE_OPTIONS, key="nav_radio")
 
         st.markdown("---")
-        st.markdown("### 🔒 Validation Séquentielle")
-        step_names = [
-            (1, "1. Collecte & Audit"),
-            (2, "2. Nettoyage %"),
-            (3, "3. Échantillonnage"),
-            (4, "4. Prép. Anti-Fuite"),
-            (5, "5. Clustering Zones"),
-            (6, "6. Modèles ML Durée"),
-            (7, "7. Validation & Export"),
-        ]
-        lines = []
-        for s_num, s_lbl in step_names:
-            done = step_is_validated(s_num)
-            unlocked = s_num == 1 or step_is_validated(s_num - 1)
-            icon = "✅" if done else ("🟢" if unlocked else "🔒")
-            lines.append(f"{icon} {s_lbl}")
-        st.caption("  \n".join(lines))
+        done_count = sum(1 for s in range(1, 8) if step_is_validated(s))
+        st.markdown(f"### 📊 Avancement : {done_count} / 7 étapes")
+        st.progress(done_count / 7.0)
 
         st.markdown("---")
         active_task = st.session_state.get("task_key", "regression_duration_pretrip")

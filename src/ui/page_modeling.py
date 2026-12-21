@@ -81,7 +81,7 @@ def _render_hyperparam_controls(task_type: str) -> dict:
 
 
 def render_modeling_page() -> None:
-    render_section("🤖 Étape 6 : Modèles Machine Learning du Cours (Ch. 05 & 04)")
+    render_section("6️⃣ Étape 6 : Modèles de Machine Learning (Durée de Trajet)")
 
     if not require_step_gate(5, "Étape 6 · Modèles ML Durée (Ch. 5 & 4)"):
         return
@@ -135,24 +135,22 @@ def render_modeling_page() -> None:
                 st.text_input("Tâche active :", value=cfg["title"][:34], disabled=True)
         with c_m3:
             run_cv = st.checkbox("Validation Croisée K-Fold", value=False)
-            use_cw = st.checkbox("class_weight='balanced'", value=False) if task_type == "classification" else False
-
-        custom_params = _render_hyperparam_controls(task_type)
-
-        col_b1, col_b2 = st.columns(2)
-        with col_b1:
-            run_btn = st.button("🚀 Entraîner & Comparer les Modèles Sélectionnés", type="primary", width="stretch")
-        with col_b2:
             can_posttrip_comp = (
                 task_key == "regression_duration_pretrip"
                 and "df_sample" in st.session_state
                 and "trip_distance" in st.session_state["df_sample"].columns
             )
-            comp_btn = (
-                st.button("🔬 Comparer avec A Posteriori (+ trip_distance)", width="stretch")
+            also_posttrip = (
+                st.checkbox("Comparer aussi A Posteriori (+ trip_distance)", value=False)
                 if can_posttrip_comp
                 else False
             )
+            use_cw = st.checkbox("class_weight='balanced'", value=False) if task_type == "classification" else False
+
+        custom_params = _render_hyperparam_controls(task_type)
+
+        run_btn = st.button("🚀 Entraîner & Comparer les Modèles", type="primary", width="stretch")
+        comp_btn = bool(run_btn and also_posttrip)
 
         if run_btn:
             if not selected_models:

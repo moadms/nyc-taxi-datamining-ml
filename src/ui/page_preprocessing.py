@@ -28,7 +28,7 @@ from src.visualizations import plot_skewness_before_after
 
 
 def render_preprocessing_page() -> None:
-    render_section("⚙️ Étape 4 : Séparation Anti-Fuite, Prétraitement & Sélection (Ch. 02)")
+    render_section("4️⃣ Étape 4 : Séparation Train/Test & Prétraitement (Sans Fuite)")
 
     if not require_step_gate(3, "Étape 4 · Prétraitement, Split & Sélection"):
         return
@@ -157,7 +157,7 @@ def render_preprocessing_page() -> None:
     cfg = FEATURE_SETS[task_key]
     zone_target_feats = cfg.get("zone_target_features", []) if use_te else []
 
-    if st.button("⚙️ Construire Split Train/Test & Ajuster Pipeline sur X_train", type="primary", width="stretch"):
+    if st.button("⚙️ Séparer Train/Test & Préparer les Données", type="primary", width="stretch"):
         with st.spinner("Séparation stricte + ajustement sans fuite du ColumnTransformer sur X_train..."):
             X, y, _ = prepare_modeling_data(df_sample, task_key=task_key)
             if split_mode == "chronological" and "pickup_day" in X.columns and (X["pickup_day"] > 24).any():

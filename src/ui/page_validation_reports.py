@@ -38,7 +38,7 @@ from src.reporting import build_html_diaporama_deck
 
 
 def render_validation_reports_page(quality_audit: dict | None) -> None:
-    render_section("🔮 Étape 7 : Validation Finale, Explicabilité, Simulateur & Exports")
+    render_section("7️⃣ Étape 7 : Validation Finale, Simulation & Rapports")
 
     if not require_step_gate(6, "Étape 7 · Validation, Prédiction & Rapports"):
         return
@@ -102,33 +102,29 @@ def render_validation_reports_page(quality_audit: dict | None) -> None:
                         width="stretch",
                     )
 
-            c_btn1, c_btn2 = st.columns(2)
-            with c_btn1:
-                if st.button("🎯 Calculer Importance par Permutation (Sur X_test)", type="primary", width="stretch"):
-                    with st.spinner("Calcul des baisses de score par permutation sur le jeu Test..."):
-                        n_perm = min(2500, len(X_test))
-                        scoring = "r2" if cfg["task_type"] == "regression" else "f1"
-                        perm = permutation_importance(
-                            sel_pipe,
-                            X_test.iloc[:n_perm],
-                            np.asarray(y_test)[:n_perm],
-                            n_repeats=4,
-                            scoring=scoring,
-                            random_state=42,
-                            n_jobs=1,
-                        )
-                        p_df = pd.DataFrame(
-                            {
-                                "Variable": [str(c) for c in X_test.columns],
-                                "Importance": perm.importances_mean,
-                                "EcartType": perm.importances_std,
-                            }
-                        ).sort_values("Importance", ascending=False).reset_index(drop=True)
-                        st.session_state["ml_perm_df"] = p_df
+            if st.button("🔬 Lancer la Validation Complète (Importance + Chronologique J25–31)", type="primary", width="stretch"):
+                with st.spinner("Calcul de l'importance par permutation & validation chronologique sur X_test..."):
+                    n_perm = min(2500, len(X_test))
+                    scoring = "r2" if cfg["task_type"] == "regression" else "f1"
+                    perm = permutation_importance(
+                        sel_pipe,
+                        X_test.iloc[:n_perm],
+                        np.asarray(y_test)[:n_perm],
+                        n_repeats=4,
+                        scoring=scoring,
+                        random_state=42,
+                        n_jobs=1,
+                    )
+                    p_df = pd.DataFrame(
+                        {
+                            "Variable": [str(c) for c in X_test.columns],
+                            "Importance": perm.importances_mean,
+                            "EcartType": perm.importances_std,
+                        }
+                    ).sort_values("Importance", ascending=False).reset_index(drop=True)
+                    st.session_state["ml_perm_df"] = p_df
 
-            with c_btn2:
-                if "pickup_day" in X_train.columns and st.button("📅 Exécuter Validation Chronologique (J1–24 vs J25–31)", width="stretch"):
-                    with st.spinner("Entraînement sur jours 1–24 et test strict sur jours 25–31..."):
+                    if "pickup_day" in X_train.columns:
                         X_all = pd.concat([X_train, X_test], ignore_index=True)
                         y_all = pd.concat([y_train, y_test], ignore_index=True)
                         m_tr = X_all["pickup_day"] <= 24

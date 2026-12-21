@@ -15,7 +15,6 @@ from src.data_engineering import run_full_quality_audit
 from src.ui.styles import (
     PAGE_OPTIONS,
     invalidate_from_step,
-    render_colab_install_box,
     render_section,
     render_step_problem_and_defs,
     render_validation_gate,
@@ -35,7 +34,7 @@ def _save_uploaded_dataset(uploaded_file) -> Path:
 
 
 def render_quality_audit_page(default_parquet_path: Path | None, default_audit: dict | None) -> None:
-    render_section("📥 Étape 1 : Collecte, Upload des Données & Audit des Problèmes")
+    render_section("1️⃣ Étape 1 : Collecte des Données & Audit Qualité")
 
     render_step_problem_and_defs(
         "Les données brutes contiennent souvent des millions de lignes avec doublons, valeurs manquantes (MNAR) et anomalies de saisie. "
@@ -90,8 +89,6 @@ def render_quality_audit_page(default_parquet_path: Path | None, default_audit: 
                             json.dump(fresh, f, indent=2, ensure_ascii=False)
                         st.session_state["quality_audit"] = fresh
                 st.rerun()
-
-    render_colab_install_box(expanded=False)
 
     audit = st.session_state.get("quality_audit")
     active_path = st.session_state.get("active_data_path")

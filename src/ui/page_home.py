@@ -37,7 +37,7 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
     )
 
     # Real NanoBanana + AI Voice Explainer Video placed at entrance BEFORE starting Stage 1
-    render_section("🎬 Avant de Commencer : Vidéo Réelle — Taxi NYC, Problème (Voix IA) & Solution")
+    render_section("1. Vidéo d'Introduction : Problème (Voix IA) & Solution")
     t_mp4, t_motion = st.tabs(
         ["🎥 Vidéo Narrée (Scènes NanoBanana + Voix IA Française)", "🎞️ Scènes Interactives Problème → Solution"]
     )
@@ -113,7 +113,7 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
 
     render_colab_install_box(expanded=False)
 
-    render_section("🔒 Parcours Logique en 7 Étapes (Compréhensible Pas à Pas)")
+    render_section("3. Parcours Organisé en 7 Étapes")
     st.caption(
         "Suivez l'ordre naturel ci-dessous : chaque étape commence par le **problème + exemple concret**, explique **chaque modèle utilisé**, et se **valide** pour passer à la suite."
     )

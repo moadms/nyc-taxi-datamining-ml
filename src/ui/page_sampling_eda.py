@@ -33,7 +33,7 @@ from src.visualizations import (
 
 
 def render_sampling_eda_page(parquet_path=None) -> None:
-    render_section("🎲 Étape 3 : Échantillonnage Justifié (Ch. 03) & Exploration (EDA)")
+    render_section("3️⃣ Étape 3 : Échantillonnage Justifié (MAD) & Exploration")
 
     if not require_step_gate(2, "Étape 3 · Échantillonnage Justifié"):
         return

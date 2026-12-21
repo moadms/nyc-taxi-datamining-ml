@@ -22,7 +22,7 @@ from src.visualizations import plot_audit_funnel
 
 
 def render_cleaning_page() -> None:
-    render_section("🧼 Étape 2 : Diagnostic des Problèmes & Nettoyage Paramétrable (Ch. 02)")
+    render_section("2️⃣ Étape 2 : Nettoyage & Seuils sur Valeurs Manquantes")
 
     if not require_step_gate(1, "Étape 2 · Problèmes & Nettoyage"):
         return
@@ -178,21 +178,7 @@ def render_cleaning_page() -> None:
         invalidate_from_step(2)
         st.info("ℹ️ Paramètres modifiés : cliquez ci-dessous pour recalculer et re-valider le nettoyage.")
 
-    col_btn1, col_btn2 = st.columns([2, 1])
-    with col_btn1:
-        run_clean = st.button("🧹 Appliquer & Inspecter l'Entonnoir de Nettoyage (Polars)", type="primary", width="stretch")
-    with col_btn2:
-        run_diag_only = st.button("📊 Analyser Moyenne / Médiane / Asymétrie (Brut)", width="stretch")
-
-    if run_diag_only:
-        with st.spinner("Analyse statistique (Moyenne, Médiane, Asymétrie, Mode, Seuils %)..."):
-            var_df = compute_variable_analysis_table(
-                data_path,
-                col_drop_pct=float(col_drop_slider) if enable_col_drop else 50.0,
-                row_drop_threshold_pct=float(drop_any_thresh),
-                skew_threshold=0.5,
-            )
-            st.session_state["cleaning_var_analysis"] = var_df
+    run_clean = st.button("🧹 Appliquer le Nettoyage & Analyser les Variables", type="primary", width="stretch")
 
     if run_clean:
         with st.spinner("Application des règles fixes & seuils % via Polars + diagnostic statistique..."):

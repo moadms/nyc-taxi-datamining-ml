@@ -11,35 +11,35 @@ from src.course_catalog import COURSE_SECTIONS
 from src.ui.animations import render_step_motion_video
 
 PAGE_OPTIONS = [
-    "🏠 Accueil · Sujet, Problématique & Objectifs",
-    "🎬 Mode Diaporama (Soutenance)",
-    "📥 Étape 1 · Collecte, Upload & Audit",
-    "🧼 Étape 2 · Problèmes & Nettoyage",
-    "🎲 Étape 3 · Échantillonnage Justifié",
-    "⚙️ Étape 4 · Prétraitement, Split & Sélection",
-    "🗺️ Étape 5 · Clustering Zones (Ch. 6)",
-    "🤖 Étape 6 · Modèles ML Durée (Ch. 5 & 4)",
-    "🔮 Étape 7 · Validation, Prédiction & Rapports",
+    "🏠 Accueil · Vidéo & Sujet",
+    "🎬 Diaporama Soutenance",
+    "1. Collecte & Qualité",
+    "2. Nettoyage & Seuils %",
+    "3. Échantillonnage MAD",
+    "4. Split & Prétraitement",
+    "5. Clustering Zones 24h",
+    "6. Modèles ML Durée",
+    "7. Validation & Rapports",
 ]
 
 STEP_TITLES: Dict[int, str] = {
-    1: "Étape 1 · Collecte, Upload & Audit",
-    2: "Étape 2 · Problèmes & Nettoyage",
-    3: "Étape 3 · Échantillonnage Justifié",
-    4: "Étape 4 · Prétraitement, Split & Sélection",
-    5: "Étape 5 · Clustering Zones (Ch. 6)",
-    6: "Étape 6 · Modèles ML Durée (Ch. 5 & 4)",
-    7: "Étape 7 · Validation, Prédiction & Rapports",
+    1: "1. Collecte & Audit Qualité",
+    2: "2. Nettoyage & Seuils %",
+    3: "3. Échantillonnage MAD",
+    4: "4. Split & Prétraitement",
+    5: "5. Clustering Zones 24h",
+    6: "6. Modèles ML Durée",
+    7: "7. Validation & Rapports",
 }
 
 _STEP_STEPPER_META = [
-    (1, "📥", "1. Collecte & Audit"),
-    (2, "🧼", "2. Nettoyage %"),
-    (3, "🎲", "3. Échantillon MAD"),
-    (4, "⚙️", "4. Prep Anti-Fuite"),
-    (5, "🗺️", "5. Clustering 24h"),
-    (6, "🤖", "6. Modèles ML"),
-    (7, "🔮", "7. Validation & Export"),
+    (1, "📥", "Collecte"),
+    (2, "🧼", "Nettoyage"),
+    (3, "🎲", "Échantillon"),
+    (4, "⚙️", "Préparation"),
+    (5, "🗺️", "Clustering"),
+    (6, "🤖", "Modèles ML"),
+    (7, "🔮", "Validation"),
 ]
 
 _DEFAULT_SOLUTIONS = {

@@ -30,7 +30,7 @@ from src.visualizations import (
 
 
 def render_clustering_page() -> None:
-    render_section("🗺️ Étape 5 : Regroupement des Zones par Profil Horaire (Clustering — Ch. 06)")
+    render_section("5️⃣ Étape 5 : Regroupement des Zones par Profil Horaire (24h)")
 
     if not require_step_gate(4, "Étape 5 · Clustering Zones (Ch. 6)"):
         return
