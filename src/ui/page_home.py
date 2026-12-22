@@ -10,6 +10,7 @@ from src.reporting import load_task_artifacts
 from src.ui.animations import render_intro_problem_solution_video
 from src.ui.styles import (
     PAGE_OPTIONS,
+    open_diaporama_callback,
     render_colab_install_box,
     render_hero,
     render_section,
@@ -36,51 +37,77 @@ def render_home_page(parquet_path, quality_audit: dict | None) -> None:
         f"Membres : {' & '.join(PROJECT_META['membres'])} • {PROJECT_META['filiere']} • Encadrant : {PROJECT_META['encadrant']}",
     )
 
-    # Real NanoBanana + AI Voice Explainer Video placed at entrance BEFORE starting Stage 1
-    render_section("1. Vidéo d'Introduction : Problème (Voix IA) & Solution")
-    t_mp4, t_motion = st.tabs(
-        ["🎥 Vidéo Narrée (Scènes NanoBanana + Voix IA Française)", "🎞️ Scènes Interactives Problème → Solution"]
+    # Real NanoBanana + AI Voice Explainer Video placed at entrance BEFORE starting Stage 1, large & auto-launched
+    render_section("1. Vidéo d'Introduction : Problème & Solution (Lancement Automatique)")
+    if INTRO_VIDEO_PATH.exists():
+        st.video(str(INTRO_VIDEO_PATH), autoplay=True, muted=True, width="stretch")
+        st.caption(
+            "🔊 **Lecture automatique en grand format** — Cliquez sur l'icône son (🔇 → 🔊) du lecteur pour écouter la narration IA française (59s : contexte NYC, défauts des données brutes, pipeline KDD anti-fuite et résultats)."
+        )
+    else:
+        st.warning("Vidéo d'introduction non encore générée : exécutez `scripts/build_intro_video.py`.")
+        render_intro_problem_solution_video(height=440)
+
+    c_cta1, c_cta2 = st.columns([1.2, 1])
+    with c_cta1:
+        st.button(
+            "📥 Commencer par l'Étape 1 : Collecte des Données →",
+            type="primary",
+            width="stretch",
+            key="home_cta_after_video",
+            on_click=set_nav_callback,
+            args=(PAGE_OPTIONS[1],),
+        )
+    with c_cta2:
+        st.button(
+            "🎬 Ouvrir le Mode Diaporama (Présentation Jury)",
+            width="stretch",
+            key="home_cta_diapo_top",
+            on_click=open_diaporama_callback,
+        )
+
+    with st.expander("🎞️ Voir aussi l'animation interactive étape par étape (Problème → Solution)", expanded=False):
+        render_intro_problem_solution_video(height=400)
+
+    render_section("2. Comprendre le Problème en Détail (Pourquoi ce Pipeline ?)")
+    st.markdown(
+        """
+        <div class="tech-grid" style="margin-bottom:0.9rem;">
+            <div class="tech-card" style="border-left-color:#D97706;">
+                <div class="t-head" style="color:#B45309;">📦 1. Volume Massif (3,47M courses/mois)</div>
+                <div class="t-body">
+                    Chaque mois, les taxis jaunes de New York génèrent plus de <b>3,47 millions de trajets</b>.
+                    Traiter tout le fichier brut d'un coup sature la mémoire et rend les algorithmes lents.
+                    <b>Solution :</b> un échantillonnage stratifié (Heure × Jour) justifié par un écart horaire <b>MAD</b> minimal.
+                </div>
+            </div>
+            <div class="tech-card" style="border-left-color:#DC2626;">
+                <div class="t-head" style="color:#B91C1C;">🚨 2. Erreurs Capteurs & Valeurs Manquantes</div>
+                <div class="t-body">
+                    Les données brutes contiennent des <b>durées ≤ 0 min</b>, des <b>distances nulles</b>, des vitesses impossibles (&gt; 80 mph),
+                    des codes sentinelles (<code>RatecodeID=99</code>) et des champs manquants groupés (<b>MNAR</b>).
+                    <b>Solution :</b> audit 6D, filtrage physique, suppression selon votre <b>seuil %</b> et imputation robuste (Médiane/IQR).
+                </div>
+            </div>
+            <div class="tech-card" style="border-left-color:#7C3AED;">
+                <div class="t-head" style="color:#6D28D9;">🛡️ 3. Piège de la Fuite de Données (Leakage)</div>
+                <div class="t-body">
+                    Calculer la moyenne/médiane sur tout le dataset avant la séparation Train/Test, ou utiliser la distance/le montant
+                    (connus seulement <i>à l'arrivée</i>) pour prédire la durée <i>au départ</i>, fausse les scores.
+                    <b>Solution :</b> séparation <b>80/20</b> stricte avant toute statistique et variables strictement connues au départ.
+                </div>
+            </div>
+            <div class="tech-card" style="border-left-color:#0D5C34;">
+                <div class="t-head" style="color:#0D5C34;">🎯 4. Double Question d'Équipe 10</div>
+                <div class="t-body">
+                    <b>(A) Clustering :</b> Quelles zones de NYC ont des rythmes horaires similaires sur 24h ? (K-Means, CAH, DBSCAN, GMM).<br/>
+                    <b>(B) Régression :</b> De quoi dépend la durée d'un trajet au départ et quel modèle ML prédit le mieux ?
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    with t_mp4:
-        if INTRO_VIDEO_PATH.exists():
-            col_vid, col_guide = st.columns([1.45, 1])
-            with col_vid:
-                st.video(str(INTRO_VIDEO_PATH))
-            with col_guide:
-                st.markdown(
-                    """
-                    <div class="info-card" style="margin-bottom:0.6rem;">
-                    <h4>🎙️ Résumé Audio & Visuel (59s)</h4>
-                    <ul style="margin:0;padding-left:1.1rem;line-height:1.55;font-size:0.95rem;">
-                        <li><b>🚕 Contexte (0–15s) :</b> 3,47M courses/mois dans NYC — quels rythmes par quartier et quelle durée ?</li>
-                        <li><b>🚨 Problème (Voix IA) :</b> durées ≤ 0, 540k MNAR, asymétrie (moyenne faussée) et saturation RAM.</li>
-                        <li><b>⚙️ Solution KDD :</b> pipeline séquentiel anti-fuite en 7 étapes logiques guidées.</li>
-                        <li><b>🎯 Résultat :</b> profils horaires 24h + 8 modèles ML expliqués par l'exemple.</li>
-                    </ul>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                st.button(
-                    "📥 Commencer par l'Étape 1 : Collecte des Données →",
-                    type="primary",
-                    width="stretch",
-                    key="home_cta_after_video",
-                    on_click=set_nav_callback,
-                    args=(PAGE_OPTIONS[2],),
-                )
-                st.button(
-                    "🎬 Lancer le Mode Diaporama (Présentation Jury)",
-                    width="stretch",
-                    key="home_cta_diapo_top",
-                    on_click=set_nav_callback,
-                    args=(PAGE_OPTIONS[1],),
-                )
-        else:
-            st.warning("Vidéo d'introduction non encore générée : exécutez `scripts/build_intro_video.py`.")
-            render_intro_problem_solution_video(height=410)
-    with t_motion:
-        render_intro_problem_solution_video(height=410)
 
     c_prob, c_obj = st.columns([1.05, 1])
     with c_prob:

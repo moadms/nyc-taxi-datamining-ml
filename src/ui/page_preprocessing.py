@@ -357,7 +357,7 @@ def render_preprocessing_page() -> None:
 
     render_validation_gate(
         step_num=4,
-        next_page_label=PAGE_OPTIONS[6],
+        next_page_label=PAGE_OPTIONS[5],
         ready="X_train_proc" in st.session_state,
         missing_msg="Cliquez sur « Construire Split Train/Test & Ajuster Pipeline sur X_train ».",
         summary_text=f"Pipeline ajusté ({st.session_state['X_train_proc'].shape[1]} variables, 0 fuite) pour {FEATURE_SETS[st.session_state['task_key']]['title']}." if "X_train_proc" in st.session_state else "",

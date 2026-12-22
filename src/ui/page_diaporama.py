@@ -297,5 +297,5 @@ def render_diaporama_page(quality_audit: dict | None) -> None:
             "📥 Aller à l'Étape 1 · Collecte & Upload",
             type="primary",
             on_click=set_nav_callback,
-            args=(PAGE_OPTIONS[2],),
+            args=(PAGE_OPTIONS[1],),
         )

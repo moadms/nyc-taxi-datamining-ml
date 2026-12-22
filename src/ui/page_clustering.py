@@ -210,7 +210,7 @@ def render_clustering_page() -> None:
 
     render_validation_gate(
         step_num=5,
-        next_page_label=PAGE_OPTIONS[7],
+        next_page_label=PAGE_OPTIONS[6],
         ready=cres is not None,
         missing_msg="Cliquez sur « Lancer le Clustering & Évaluer les Groupes » pour découvrir les profils horaires des zones.",
         summary_text=(

@@ -54,7 +54,7 @@ def main() -> None:
         st.session_state["nav_radio"] = PAGE_OPTIONS[0]
 
     datashow_mode = st.session_state.get("datashow_mode", True)
-    in_diaporama = st.session_state.get("nav_radio") == PAGE_OPTIONS[1]
+    in_diaporama = bool(st.session_state.get("show_diaporama", False))
     pres_fullscreen = bool(in_diaporama and st.session_state.get("presentation_fullscreen", False))
     inject_custom_css(datashow_mode=datashow_mode, presentation_fullscreen=pres_fullscreen)
 
@@ -68,7 +68,12 @@ def main() -> None:
 
         st.toggle("📽️ Affichage Datashow (Lisible)", value=True, key="datashow_mode")
 
-        page = st.radio("Navigation :", PAGE_OPTIONS, key="nav_radio")
+        page = st.radio(
+            "Navigation :",
+            PAGE_OPTIONS,
+            key="nav_radio",
+            on_change=lambda: st.session_state.__setitem__("show_diaporama", False),
+        )
 
         st.markdown("---")
         done_count = sum(1 for s in range(1, 8) if step_is_validated(s))
@@ -84,28 +89,33 @@ def main() -> None:
         if "X_train" in st.session_state:
             st.metric("Train / Test", f"{len(st.session_state['X_train']):,} / {len(st.session_state['X_test']):,}")
 
+    if st.session_state.get("show_diaporama", False):
+        if st.button("⬅️ Retour au Pipeline", key="exit_diaporama_btn"):
+            st.session_state["show_diaporama"] = False
+            st.rerun()
+        render_diaporama_page(active_audit)
+        return
+
     # Visual KDD horizontal roadmap stepper automatically shown above Steps 1..7
-    if page in PAGE_OPTIONS[2:]:
-        active_step = PAGE_OPTIONS.index(page) - 1
+    if page in PAGE_OPTIONS[1:]:
+        active_step = PAGE_OPTIONS.index(page)
         render_kdd_stepper(active_step)
 
     if page == PAGE_OPTIONS[0]:
         render_home_page(default_parquet, active_audit)
     elif page == PAGE_OPTIONS[1]:
-        render_diaporama_page(active_audit)
-    elif page == PAGE_OPTIONS[2]:
         render_quality_audit_page(default_parquet, saved_audit)
-    elif page == PAGE_OPTIONS[3]:
+    elif page == PAGE_OPTIONS[2]:
         render_cleaning_page()
-    elif page == PAGE_OPTIONS[4]:
+    elif page == PAGE_OPTIONS[3]:
         render_sampling_eda_page(default_parquet)
-    elif page == PAGE_OPTIONS[5]:
+    elif page == PAGE_OPTIONS[4]:
         render_preprocessing_page()
-    elif page == PAGE_OPTIONS[6]:
+    elif page == PAGE_OPTIONS[5]:
         render_clustering_page()
-    elif page == PAGE_OPTIONS[7]:
+    elif page == PAGE_OPTIONS[6]:
         render_modeling_page()
-    elif page == PAGE_OPTIONS[8]:
+    elif page == PAGE_OPTIONS[7]:
         render_validation_reports_page(active_audit)
 
 

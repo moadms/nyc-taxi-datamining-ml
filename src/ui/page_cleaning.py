@@ -233,7 +233,7 @@ def render_cleaning_page() -> None:
 
     render_validation_gate(
         step_num=2,
-        next_page_label=PAGE_OPTIONS[4],
+        next_page_label=PAGE_OPTIONS[3],
         ready=bool(clean_stats),
         missing_msg="Cliquez sur « Appliquer & Inspecter l'Entonnoir de Nettoyage » pour mesurer l'impact.",
         summary_text=f"{clean_stats['n_clean']:,} courses propres ({clean_stats['pct_kept']}%) prêtes pour l'échantillonnage." if clean_stats else "",

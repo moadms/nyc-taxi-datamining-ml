@@ -12,7 +12,6 @@ from src.ui.animations import render_step_motion_video
 
 PAGE_OPTIONS = [
     "🏠 Accueil · Vidéo & Sujet",
-    "🎬 Diaporama Soutenance",
     "1. Collecte & Qualité",
     "2. Nettoyage & Seuils %",
     "3. Échantillonnage MAD",
@@ -91,7 +90,7 @@ def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool 
     h_scale = "1.4" if datashow_mode else "1.0"
     metric_val_size = "2.15rem" if datashow_mode else "1.65rem"
     tab_font = "1.02rem" if datashow_mode else "0.92rem"
-    pad_top = "1.75rem" if datashow_mode else "1.5rem"
+    pad_top = "3.75rem" if datashow_mode else "3.35rem"
     sidebar_hide_css = (
         '[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }'
         if presentation_fullscreen
@@ -371,15 +370,25 @@ def navigate_to(page_label: str) -> None:
 
 def set_nav_callback(page_label: str) -> None:
     """Callback-safe navigation executed BEFORE widgets instantiate (zero double-rerun)."""
+    st.session_state["show_diaporama"] = False
     st.session_state["_pending_nav"] = page_label
 
 
-def validate_and_go_callback(step_num: int, next_page_label: str) -> None:
+def open_diaporama_callback() -> None:
+    """Open Diaporama presentation view without cluttering the sidebar navigation."""
+    st.session_state["show_diaporama"] = True
+
+
+def validate_and_go_callback(step_num: int, next_page_label: str | None) -> None:
     """Callback-safe step validation & navigation executed cleanly prior to render."""
     validated = dict(st.session_state.get("validated_steps", {}))
     validated[step_num] = True
     st.session_state["validated_steps"] = validated
-    st.session_state["_pending_nav"] = next_page_label
+    if next_page_label is None:
+        st.session_state["show_diaporama"] = True
+    else:
+        st.session_state["show_diaporama"] = False
+        st.session_state["_pending_nav"] = next_page_label
 
 
 def step_is_validated(step_num: int) -> bool:
@@ -417,7 +426,7 @@ def require_step_gate(required_step: int, current_title: str) -> bool:
     if required_step <= 0 or step_is_validated(required_step):
         return True
 
-    target_page = PAGE_OPTIONS[required_step + 1]
+    target_page = PAGE_OPTIONS[required_step]
     st.warning(
         f"🔒 **{current_title} est verrouillée.**\n\n"
         f"Selon le protocole strict KDD demandé, vous devez d'abord exécuter et **valider l'Étape {required_step}** "

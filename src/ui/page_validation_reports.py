@@ -303,5 +303,5 @@ def render_validation_reports_page(quality_audit: dict | None) -> None:
             width="stretch",
             key="gate_btn_7",
             on_click=validate_and_go_callback,
-            args=(7, PAGE_OPTIONS[1]),
+            args=(7, None),
         )

@@ -317,7 +317,7 @@ def render_modeling_page() -> None:
 
     render_validation_gate(
         step_num=6,
-        next_page_label=PAGE_OPTIONS[8],
+        next_page_label=PAGE_OPTIONS[7],
         ready="live_suite" in st.session_state and len(st.session_state["live_suite"].get("metrics", {})) > 0,
         missing_msg="Entraînez les modèles dans l'onglet « Entraînement & Paramétrage » (ou chargez les artefacts Colab).",
         summary_text=(

@@ -100,7 +100,7 @@ def render_quality_audit_page(default_parquet_path: Path | None, default_audit: 
         )
         render_validation_gate(
             step_num=1,
-            next_page_label=PAGE_OPTIONS[3],
+            next_page_label=PAGE_OPTIONS[2],
             ready=False,
             missing_msg="Importez ou chargez un jeu de données et lancez son audit.",
         )
@@ -176,7 +176,7 @@ def render_quality_audit_page(default_parquet_path: Path | None, default_audit: 
 
     render_validation_gate(
         step_num=1,
-        next_page_label=PAGE_OPTIONS[3],
+        next_page_label=PAGE_OPTIONS[2],
         ready=True,
         missing_msg="",
         summary_text=f"Dataset `{audit.get('file_name', 'Parquet')}` ({audit['n_rows']:,} courses) audité.",

@@ -170,7 +170,7 @@ def render_sampling_eda_page(parquet_path=None) -> None:
 
     render_validation_gate(
         step_num=3,
-        next_page_label=PAGE_OPTIONS[5],
+        next_page_label=PAGE_OPTIONS[4],
         ready=df_sample is not None,
         missing_msg="Cliquez sur « Extraire l'Échantillon & Comparer les 4 Méthodes (MAD) ».",
         summary_text=f"Échantillon de {len(df_sample):,} trajets justifié par MAD." if df_sample is not None else "",
