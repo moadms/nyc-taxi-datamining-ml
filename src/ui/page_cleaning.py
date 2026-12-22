@@ -45,31 +45,39 @@ def render_cleaning_page() -> None:
         + (f" | `{rows_null_pct}%` lignes avec ≥ 1 NaN." if rows_null_pct is not None else ".")
     )
 
+    saved_clean = st.session_state.get("clean_params", {})
+    saved_col_pct = float(saved_clean.get("drop_col_missing_pct", 50.0))
+    saved_enable_col = saved_col_pct < 100.0
+    saved_slider_pct = saved_col_pct if saved_enable_col else 50.0
+    row_opts = ["keep", "drop_if_dataset_pct_below", "drop_above_pct", "drop_all_any_null"]
+    saved_row_act = saved_clean.get("row_missing_action", "keep")
+    saved_row_idx = row_opts.index(saved_row_act) if saved_row_act in row_opts else 0
+
     with st.container(border=True):
         st.markdown("#### 🎛️ 1. Règles Déterministes de Domaine & Sentinelles")
         c1, c2, c3 = st.columns(3)
         with c1:
-            drop_dups = st.checkbox("Supprimer doublons exacts", value=True, help="Retire les lignes strictement identiques.")
+            drop_dups = st.checkbox("Supprimer doublons exacts", value=bool(saved_clean.get("drop_duplicates", True)), help="Retire les lignes strictement identiques.")
             filter_month = st.checkbox(
                 f"Garder uniquement mois dominant ({audit.get('dominant_month', '-')})",
-                value=True,
+                value=bool(saved_clean.get("filter_dominant_month", True)),
                 help="Évite les trajets résiduels d'autres mois.",
             )
-            enforce_fin = st.checkbox("Filtrer tarifs cohérents (fare ∈ ]0, 500])", value=True)
-            conv_sent = st.checkbox("Sentinelles (Ratecode=99, pass=0) → NaN", value=True, help="Convertit les faux codes en NaN propres avant comptage du % manquant.")
+            enforce_fin = st.checkbox("Filtrer tarifs cohérents (fare ∈ ]0, 500])", value=bool(saved_clean.get("enforce_financial_rules", True)))
+            conv_sent = st.checkbox("Sentinelles (Ratecode=99, pass=0) → NaN", value=bool(saved_clean.get("convert_sentinels", True)), help="Convertit les faux codes en NaN propres avant comptage du % manquant.")
         with c2:
             dur_range = st.slider(
                 "Durée plausible (minutes) :]min, max]",
                 min_value=0.0,
                 max_value=240.0,
-                value=(1.0, 180.0),
+                value=(float(saved_clean.get("min_duration", 1.0)), float(saved_clean.get("max_duration", 180.0))),
                 step=1.0,
             )
             dist_range = st.slider(
                 "Distance plausible (miles) :]min, max]",
                 min_value=0.0,
                 max_value=150.0,
-                value=(0.0, 100.0),
+                value=(float(saved_clean.get("min_distance", 0.0)), float(saved_clean.get("max_distance", 100.0))),
                 step=1.0,
             )
         with c3:
@@ -77,7 +85,7 @@ def render_cleaning_page() -> None:
                 "Vitesse moyenne réaliste (mph) :",
                 min_value=0.0,
                 max_value=120.0,
-                value=(0.5, 80.0),
+                value=(float(saved_clean.get("min_speed", 0.5)), float(saved_clean.get("max_speed", 80.0))),
                 step=0.5,
             )
             st.caption("La vitesse (`distance / durée`) élimine les trajets stationnaires ou erreurs GPS.")
@@ -88,23 +96,20 @@ def render_cleaning_page() -> None:
         with mc1:
             enable_col_drop = st.checkbox(
                 "Supprimer automatiquement une colonne si % NaN ≥ seuil",
-                value=True,
-                key="clean_enable_col_drop",
+                value=saved_enable_col,
             )
             col_drop_slider = st.slider(
                 "Seuil suppression colonne (% manquants ≥) :",
                 min_value=5.0,
                 max_value=95.0,
-                value=50.0,
+                value=saved_slider_pct,
                 step=5.0,
                 disabled=not enable_col_drop,
-                key="clean_col_drop_pct",
             )
             protect_core = st.checkbox(
                 "Protéger les colonnes clés du sujet (horodatage, zones, distance, tarif)",
-                value=True,
+                value=bool(saved_clean.get("protect_core_cols", True)),
                 disabled=not enable_col_drop,
-                key="clean_protect_core",
             )
             eff_col_drop_pct = float(col_drop_slider) if enable_col_drop else 100.0
             miss_pct_map = audit.get("missing_pct", {})
@@ -122,23 +127,22 @@ def render_cleaning_page() -> None:
         with mc2:
             row_missing_action = st.selectbox(
                 "Stratégie sur les lignes contenant des valeurs manquantes :",
-                options=["keep", "drop_if_dataset_pct_below", "drop_above_pct", "drop_all_any_null"],
+                options=row_opts,
+                index=saved_row_idx,
                 format_func=lambda m: {
                     "keep": "Conserver → Imputer à l'Étape 4 (Médiane / Moyenne / Mode sur Train — Recommandé MNAR)",
                     "drop_if_dataset_pct_below": "Supprimer lignes NaN seulement si taux global ≤ seuil % (Règle Ch. 02 ex. ≤ 5%)",
                     "drop_above_pct": "Supprimer une ligne si ses NaN ≥ seuil % de ses colonnes",
                     "drop_all_any_null": "Supprimer toute ligne contenant ≥ 1 NaN (dropna strict)",
                 }[m],
-                key="clean_row_missing_action",
             )
             if row_missing_action == "drop_if_dataset_pct_below":
                 drop_any_thresh = st.slider(
                     "Seuil global toléré pour dropna (% lignes avec NaN ≤) :",
                     min_value=1.0,
                     max_value=50.0,
-                    value=5.0,
+                    value=float(saved_clean.get("drop_any_null_threshold_pct", 5.0)),
                     step=1.0,
-                    key="clean_drop_any_thresh",
                 )
                 max_row_pct = 50.0
             elif row_missing_action == "drop_above_pct":
@@ -146,9 +150,8 @@ def render_cleaning_page() -> None:
                     "Supprimer la ligne si % colonnes vides ≥ :",
                     min_value=5.0,
                     max_value=95.0,
-                    value=25.0,
+                    value=float(saved_clean.get("max_row_missing_pct", 25.0)),
                     step=5.0,
-                    key="clean_max_row_pct",
                 )
                 drop_any_thresh = 5.0
             else:

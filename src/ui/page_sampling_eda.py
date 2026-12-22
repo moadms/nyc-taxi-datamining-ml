@@ -49,33 +49,39 @@ def render_sampling_eda_page(parquet_path=None) -> None:
     data_path = st.session_state["active_data_path"]
     n_clean = max(100, int(clean_stats["n_clean"]))
 
+    saved_samp = st.session_state.get("sampling_config", {})
+    samp_opts = ["stratified", "simple_random", "systematic", "cluster"]
+    saved_method = saved_samp.get("method", "stratified")
+    saved_method_idx = samp_opts.index(saved_method) if saved_method in samp_opts else 0
+
     c1, c2, c3 = st.columns(3)
     with c1:
         samp_method = st.selectbox(
             "Méthode d'échantillonnage (Chapitre 03) :",
-            options=["stratified", "simple_random", "systematic", "cluster"],
+            options=samp_opts,
+            index=saved_method_idx,
             format_func=lambda m: {
                 "stratified": "Stratifié Proportionnel (Heure × Jour — Recommandé)",
                 "simple_random": "Aléatoire Simple",
                 "systematic": "Systématique (k = N / n)",
                 "cluster": "Par Grappes (PULocationID)",
             }[m],
-            key="samp_method_sel",
         )
     with c2:
         max_n = min(150000, n_clean)
         min_n = min(2000, max_n)
         default_n = min(30000, max_n)
+        saved_n = min(max(int(saved_samp.get("sample_size", default_n)), min_n), max_n)
         step_n = 5000 if max_n > 10000 else 500
         sample_size = st.slider(
             "Taille de l'échantillon (n) :",
             min_value=min_n,
             max_value=max_n,
-            value=default_n,
+            value=saved_n,
             step=max(100, step_n),
         )
     with c3:
-        random_seed = int(st.number_input("Graine aléatoire (random_state)", min_value=0, max_value=9999, value=42, step=1))
+        random_seed = int(st.number_input("Graine aléatoire (random_state)", min_value=0, max_value=9999, value=int(saved_samp.get("random_state", 42)), step=1))
 
     curr_cfg = {"method": samp_method, "sample_size": int(sample_size), "random_state": random_seed}
     if st.session_state.get("sampling_config") and st.session_state["sampling_config"] != curr_cfg:
