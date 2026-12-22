@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from sklearn.dummy import DummyRegressor
+from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.model_selection import train_test_split
 
 from src.balancing import BALANCING_CATALOG
@@ -30,6 +31,7 @@ from src.ui.styles import (
     require_step_gate,
 )
 from src.visualizations import (
+    plot_confusion_matrix,
     plot_cv_boxplot,
     plot_multi_pr_curves,
     plot_multi_roc_curves,
@@ -265,14 +267,42 @@ def render_modeling_page() -> None:
                 with c_p2:
                     st.plotly_chart(px.bar(df_res, x="Modèle", y=f"RMSE ({unit})", text=f"RMSE ({unit})", color=f"RMSE ({unit})", color_continuous_scale="YlOrRd", title=f"Comparaison RMSE ({unit})"), width="stretch")
                 st.plotly_chart(plot_train_vs_test_gap(metrics, task_type="regression"), width="stretch")
+
+                if suite.get("predictions"):
+                    st.markdown("#### 🎯 Accuracy & Matrice de Confusion (Trajets Courts < 20 min vs Longs ≥ 20 min)")
+                    sel_cm_reg = st.selectbox(
+                        "Modèle à inspecter (Accuracy & Matrice de Confusion) :",
+                        options=df_res["Modèle"].tolist(),
+                        index=0,
+                        key="reg_cm_model_pick",
+                    )
+                    y_true_arr = np.asarray(y_test, dtype=float)
+                    y_pred_arr = np.asarray(suite["predictions"][sel_cm_reg]["y_pred"], dtype=float)
+                    acc_tol5 = float(np.mean(np.abs(y_true_arr - y_pred_arr) <= 5.0))
+                    y_true_bin = (y_true_arr >= 20.0).astype(int)
+                    y_pred_bin = (y_pred_arr >= 20.0).astype(int)
+                    acc_bin = float(accuracy_score(y_true_bin, y_pred_bin))
+                    cm_reg = confusion_matrix(y_true_bin, y_pred_bin, labels=[0, 1]).tolist()
+                    ac1, ac2 = st.columns(2)
+                    ac1.metric("🎯 Accuracy (±5 min)", f"{acc_tol5 * 100:.1f}%")
+                    ac2.metric("🎯 Accuracy (Court < 20m vs Long ≥ 20m)", f"{acc_bin * 100:.1f}%")
+                    st.plotly_chart(
+                        plot_confusion_matrix(
+                            cm_reg,
+                            labels=["Court (< 20 min)", "Long (≥ 20 min)"],
+                            title=f"Matrice de Confusion — {sel_cm_reg} (Seuil 20 min)",
+                        ),
+                        width="stretch",
+                    )
             else:
                 rows = [
                     {
                         "Modèle": k,
+                        "Accuracy": v["accuracy"],
+                        "Balanced Accuracy": v["balanced_accuracy"],
                         "F1-Score": v["f1_score"],
                         "Recall": v["recall"],
                         "Precision": v["precision"],
-                        "Accuracy": v["accuracy"],
                         "Specificity": v["specificity"],
                         "ROC-AUC": v.get("roc_auc"),
                         "PR-AUC (AP)": v.get("pr_auc"),
@@ -281,12 +311,37 @@ def render_modeling_page() -> None:
                     for k, v in metrics.items()
                 ]
                 df_res = pd.DataFrame(rows).sort_values("F1-Score", ascending=False).reset_index(drop=True)
+                best_clf = df_res.iloc[0]["Modèle"]
+                best_cm_data = metrics[best_clf]
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("🏆 Meilleur Modèle", best_clf)
+                c2.metric("🎯 Accuracy", f"{best_cm_data['accuracy'] * 100:.2f}%")
+                c3.metric("⚖️ Balanced Accuracy", f"{best_cm_data['balanced_accuracy'] * 100:.2f}%")
+                c4.metric("F1-Score", f"{best_cm_data['f1_score']:.4f}")
+
                 st.dataframe(df_res.round(4), width="stretch", hide_index=True)
                 c_p1, c_p2 = st.columns(2)
                 with c_p1:
                     st.plotly_chart(plot_multi_roc_curves(metrics), width="stretch")
                 with c_p2:
                     st.plotly_chart(plot_multi_pr_curves(metrics, positive_rate=float(np.mean(y_test))), width="stretch")
+
+                sel_cm_clf = st.selectbox(
+                    "Modèle pour la Matrice de Confusion :",
+                    options=df_res["Modèle"].tolist(),
+                    index=0,
+                    key="clf_cm_model_pick",
+                )
+                cm_clf = metrics[sel_cm_clf].get("confusion_matrix")
+                if cm_clf:
+                    st.plotly_chart(
+                        plot_confusion_matrix(
+                            cm_clf,
+                            labels=["Standard (0)", "Long / Élevé (1)"],
+                            title=f"Matrice de Confusion — {sel_cm_clf} (Accuracy = {metrics[sel_cm_clf]['accuracy']*100:.1f}%)",
+                        ),
+                        width="stretch",
+                    )
 
             if suite.get("cv_results"):
                 mk = "r2" if task_type == "regression" else "f1"

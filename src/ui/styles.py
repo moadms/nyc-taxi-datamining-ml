@@ -85,12 +85,22 @@ def _pick_tech_icon(name: str) -> str:
     return "🔹"
 
 
-def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool = False) -> None:
-    body_size = "17px" if datashow_mode else "15px"
-    h_scale = "1.4" if datashow_mode else "1.0"
-    metric_val_size = "2.15rem" if datashow_mode else "1.65rem"
-    tab_font = "1.02rem" if datashow_mode else "0.92rem"
-    pad_top = "3.75rem" if datashow_mode else "3.35rem"
+def inject_custom_css(
+    datashow_mode: bool = True,
+    presentation_fullscreen: bool = False,
+    app_fullscreen: bool = False,
+) -> None:
+    body_size = "18px" if (datashow_mode or app_fullscreen) else "15px"
+    h_scale = "1.45" if (datashow_mode or app_fullscreen) else "1.0"
+    metric_val_size = "2.25rem" if (datashow_mode or app_fullscreen) else "1.65rem"
+    tab_font = "1.05rem" if (datashow_mode or app_fullscreen) else "0.92rem"
+    pad_top = "1.0rem" if app_fullscreen else ("3.75rem" if datashow_mode else "3.35rem")
+    max_w = "100%" if app_fullscreen else "1420px"
+    header_hide_css = (
+        'header[data-testid="stHeader"] { display: none !important; }'
+        if app_fullscreen
+        else ""
+    )
     sidebar_hide_css = (
         '[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none !important; }'
         if presentation_fullscreen
@@ -108,8 +118,11 @@ def inject_custom_css(datashow_mode: bool = True, presentation_fullscreen: bool 
             }}
             .block-container {{
                 padding-top: {pad_top} !important;
-                max-width: 1420px !important;
+                max-width: {max_w} !important;
+                padding-left: {"2.4rem" if app_fullscreen else "1.5rem"} !important;
+                padding-right: {"2.4rem" if app_fullscreen else "1.5rem"} !important;
             }}
+            {header_hide_css}
             {sidebar_hide_css}
 
             @keyframes fadeInUp {{

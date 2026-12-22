@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
@@ -54,9 +55,14 @@ def main() -> None:
         st.session_state["nav_radio"] = PAGE_OPTIONS[0]
 
     datashow_mode = st.session_state.get("datashow_mode", True)
+    app_fullscreen = bool(st.session_state.get("app_fullscreen", False))
     in_diaporama = bool(st.session_state.get("show_diaporama", False))
     pres_fullscreen = bool(in_diaporama and st.session_state.get("presentation_fullscreen", False))
-    inject_custom_css(datashow_mode=datashow_mode, presentation_fullscreen=pres_fullscreen)
+    inject_custom_css(
+        datashow_mode=datashow_mode,
+        presentation_fullscreen=pres_fullscreen,
+        app_fullscreen=app_fullscreen,
+    )
 
     default_parquet = resolve_parquet_path()
     saved_audit = _load_saved_audit()
@@ -67,6 +73,21 @@ def main() -> None:
         st.caption(f"{' & '.join(PROJECT_META['membres'])}  \n{PROJECT_META['filiere']}")
 
         st.toggle("📽️ Affichage Datashow (Lisible)", value=True, key="datashow_mode")
+        st.toggle("🖥️ Plein Écran (Sans barre haut)", value=False, key="app_fullscreen")
+        if st.button("⛶ Basculer Plein Écran Navigateur", width="stretch", key="native_fs_btn"):
+            components.html(
+                """
+                <script>
+                const doc = window.parent.document;
+                if (!doc.fullscreenElement) {
+                    doc.documentElement.requestFullscreen().catch(() => {});
+                } else {
+                    doc.exitFullscreen().catch(() => {});
+                }
+                </script>
+                """,
+                height=0,
+            )
 
         page = st.radio(
             "Navigation :",
