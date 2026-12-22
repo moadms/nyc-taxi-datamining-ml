@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -110,6 +111,106 @@ def _embed_figure(filename: str, caption: str, width_cm: float = 17.4) -> list:
     return items
 
 
+def _arrow(d: Drawing, x1: float, y1: float, x2: float, y2: float, color=EMERALD) -> None:
+    d.add(Line(x1, y1, x2 - 4, y2, strokeColor=color, strokeWidth=1.5))
+    d.add(Polygon([x2 - 5, y2 + 3.5, x2, y2, x2 - 5, y2 - 3.5], fillColor=color, strokeColor=color))
+
+
+def _box(d: Drawing, x: float, y: float, w: float, h: float, title: str, sub: str, fill=EMERALD_LIGHT, border=EMERALD, title_c=EMERALD) -> None:
+    d.add(Rect(x, y, w, h, rx=5, ry=5, fillColor=fill, strokeColor=border, strokeWidth=1.2))
+    d.add(String(x + w / 2, y + h - 13, title, fontName="Helvetica-Bold", fontSize=7.8, fillColor=title_c, textAnchor="middle"))
+    d.add(String(x + w / 2, y + 6, sub, fontName="Helvetica", fontSize=6.9, fillColor=SLATE, textAnchor="middle"))
+
+
+def _schema_leo_example() -> Drawing:
+    """Visual flowchart of Leo's Midtown -> JFK example (18h15 vs 03h30)."""
+    d = Drawing(17.6 * cm, 2.55 * cm)
+    w_tot = 17.6 * cm
+    d.add(Rect(0, 0, w_tot, 2.5 * cm, rx=6, ry=6, fillColor=LIGHT_GRAY, strokeColor=BORDER_GRAY, strokeWidth=0.8))
+    _box(d, 10, 18, 128, 36, "Départ : Midtown -> JFK", "Infos connues avant départ", fill=colors.white, border=EMERALD)
+    # Top branch
+    d.add(Line(138, 42, 168, 52, strokeColor=GOLD, strokeWidth=1.3))
+    _box(d, 170, 38, 175, 28, "Vendredi 18h15 (Pointe)", "Bouchons + forte demande", fill=GOLD_LIGHT, border=GOLD, title_c=GOLD)
+    _arrow(d, 345, 52, 372, 52, color=GOLD)
+    _box(d, 374, 38, 114, 28, "Prédiction : ~45 min", "Modèle ML (Zéro fuite)", fill=GOLD_LIGHT, border=GOLD, title_c=GOLD)
+    # Bottom branch
+    d.add(Line(138, 30, 168, 19, strokeColor=EMERALD, strokeWidth=1.3))
+    _box(d, 170, 5, 175, 28, "Dimanche 03h30 (Fluide)", "Même chemin, routes vides", fill=EMERALD_LIGHT, border=EMERALD)
+    _arrow(d, 345, 19, 372, 19, color=EMERALD)
+    _box(d, 374, 5, 114, 28, "Prédiction : ~22 min", "Sans trip_distance !", fill=EMERALD_LIGHT, border=EMERALD)
+    return d
+
+
+def _schema_pipeline_kdd() -> Drawing:
+    """7-step KDD pipeline schema with Train/Test anti-leakage barrier."""
+    d = Drawing(17.6 * cm, 3.05 * cm)
+    steps = [
+        ("1. Collecte", "3,47M bruts", colors.white, EMERALD),
+        ("2. Nettoyage", "3,23M propres", colors.white, EMERALD),
+        ("3. Échantillon", "30k (MAD 0,0027)", colors.white, EMERALD),
+        ("4. Split 80/20", "Anti-Fuite !", GOLD_LIGHT, GOLD),
+        ("5. Clustering", "Zones 24h", EMERALD_LIGHT, EMERALD),
+        ("6. Modèles ML", "HGB 3,94 min", EMERALD_LIGHT, EMERALD),
+        ("7. Jury & Démo", "Validation J25-31", EMERALD_LIGHT, EMERALD),
+    ]
+    bw, gap = 64, 7.5
+    for i, (t, s, fl, br) in enumerate(steps):
+        x = 4 + i * (bw + gap)
+        _box(d, x, 36, bw, 38, t, s, fill=fl, border=br, title_c=br)
+        if i < len(steps) - 1:
+            _arrow(d, x + bw, 55, x + bw + gap, 55, color=EMERALD)
+    # Anti-leakage bar under Step 4..7
+    d.add(Rect(4 + 3 * (bw + gap), 6, 4 * bw + 3 * gap, 20, rx=4, ry=4, fillColor=GOLD_LIGHT, strokeColor=GOLD, strokeWidth=1))
+    d.add(String(4 + 3 * (bw + gap) + (4 * bw + 3 * gap) / 2, 13, "Barrière Anti-Fuite : Médiane, IQR et Encodage appris UNIQUEMENT sur Train (80 %)", fontName="Helvetica-Bold", fontSize=7.2, fillColor=GOLD, textAnchor="middle"))
+    return d
+
+
+def _schema_mnar_vs_mcar() -> Drawing:
+    """Visual comparison between MCAR (random holes) and MNAR (grouped block in NYC Taxi)."""
+    d = Drawing(17.6 * cm, 3.1 * cm)
+    # Left box: MCAR
+    d.add(Rect(2, 4, 240, 80, rx=6, ry=6, fillColor=LIGHT_GRAY, strokeColor=BORDER_GRAY, strokeWidth=1))
+    d.add(String(122, 71, "MCAR : Trous au hasard (comme une tache)", fontName="Helvetica-Bold", fontSize=8.0, fillColor=SLATE, textAnchor="middle"))
+    for r in range(3):
+        for c in range(5):
+            is_hole = (r == 0 and c == 1) or (r == 2 and c == 3)
+            d.add(Rect(18 + c * 42, 44 - r * 16, 36, 12, fillColor=(GOLD_LIGHT if is_hole else colors.white), strokeColor=(GOLD if is_hole else BORDER_GRAY)))
+            d.add(String(36 + c * 42, 47 - r * 16, ("NaN" if is_hole else "OK"), fontName="Helvetica-Bold", fontSize=6.5, fillColor=(GOLD if is_hole else EMERALD), textAnchor="middle"))
+    # Right box: MNAR
+    d.add(Rect(256, 4, 240, 80, rx=6, ry=6, fillColor=EMERALD_LIGHT, strokeColor=EMERALD, strokeWidth=1.1))
+    d.add(String(376, 71, "MNAR (NYC Taxi) : 5 colonnes vides ENSEMBLE", fontName="Helvetica-Bold", fontSize=8.0, fillColor=EMERALD, textAnchor="middle"))
+    for r in range(3):
+        for c in range(5):
+            is_hole = (r == 1)  # whole block missing together!
+            d.add(Rect(272 + c * 42, 44 - r * 16, 36, 12, fillColor=(GOLD_LIGHT if is_hole else colors.white), strokeColor=(GOLD if is_hole else BORDER_GRAY)))
+            d.add(String(290 + c * 42, 47 - r * 16, ("NaN" if is_hole else "OK"), fontName="Helvetica-Bold", fontSize=6.5, fillColor=(GOLD if is_hole else EMERALD), textAnchor="middle"))
+    d.add(String(376, 7, "On garde la ligne + indicateur mnar_missing=1 + imputation Train", fontName="Helvetica-Bold", fontSize=6.8, fillColor=EMERALD, textAnchor="middle"))
+    return d
+
+
+def _schema_clustering_vs_boosting() -> Drawing:
+    """Visual explanation of K-Means 24h clustering vs HistGradientBoosting sequential correction."""
+    d = Drawing(17.6 * cm, 3.25 * cm)
+    # Left: Clustering 24h
+    d.add(Rect(2, 4, 236, 84, rx=6, ry=6, fillColor=LIGHT_GRAY, strokeColor=EMERALD, strokeWidth=1))
+    d.add(String(120, 75, "Clustering 24h (K-Means : 2 aimants)", fontName="Helvetica-Bold", fontSize=8.2, fillColor=EMERALD, textAnchor="middle"))
+    _box(d, 10, 32, 66, 32, "261 Zones", "h00 .. h23 (%)", fill=colors.white, border=EMERALD)
+    _arrow(d, 76, 54, 108, 60, color=EMERALD)
+    _arrow(d, 76, 42, 108, 28, color=GOLD)
+    _box(d, 110, 46, 120, 24, "Cluster 0 : Soirée/Urbain", "112 zones · pics 18h/22h", fill=EMERALD_LIGHT, border=EMERALD)
+    _box(d, 110, 12, 120, 24, "Cluster 1 : Matinal", "112 zones · pic 7h-8h", fill=GOLD_LIGHT, border=GOLD, title_c=GOLD)
+    # Right: HistGradientBoosting
+    d.add(Rect(248, 4, 248, 84, rx=6, ry=6, fillColor=EMERALD_LIGHT, strokeColor=EMERALD, strokeWidth=1))
+    d.add(String(372, 75, "HistGradientBoosting (Correction en chaîne)", fontName="Helvetica-Bold", fontSize=8.2, fillColor=EMERALD, textAnchor="middle"))
+    _box(d, 256, 26, 68, 36, "Arbre 1", "Prédit 32 min", fill=colors.white, border=EMERALD)
+    _arrow(d, 324, 44, 340, 44, color=EMERALD)
+    _box(d, 342, 26, 68, 36, "+ Arbre 2", "Corrige +9 min", fill=colors.white, border=EMERALD)
+    _arrow(d, 410, 44, 426, 44, color=EMERALD)
+    _box(d, 428, 26, 60, 36, "= 44 min", "(Réel : 45m)", fill=GOLD_LIGHT, border=GOLD, title_c=GOLD)
+    d.add(String(372, 10, "Chaque arbre corrige uniquement l'erreur laissée par le précédent", fontName="Helvetica", fontSize=7.0, fillColor=SLATE, textAnchor="middle"))
+    return d
+
+
 def build_pdf() -> Path:
     OUT_PDF.parent.mkdir(parents=True, exist_ok=True)
     doc = SimpleDocTemplate(
@@ -174,6 +275,11 @@ def build_pdf() -> Path:
             s_body,
         )
     )
+    story.append(_schema_leo_example())
+    story.append(Spacer(1, 0.2 * cm))
+    story.append(Paragraph("Schéma Global du Pipeline KDD (De la Donnée Brute à la Soutenance)", s_h2))
+    story.append(_schema_pipeline_kdd())
+    story.append(Spacer(1, 0.2 * cm))
 
     story.append(Paragraph("3. Plan d'Enchaînement Rapide des 15 Slides (Binôme)", s_h1))
     plan_rows = [
@@ -201,7 +307,9 @@ def build_pdf() -> Path:
         [Paragraph("Risque de Data Leakage (Fuite)", s_cell_b), Paragraph("Utiliser trip_distance (connue à l'arrivée) pour prédire au départ.", s_cell), Paragraph("Split 80/20 AVANT toute statistique + séparation stricte Pré-départ vs A posteriori.", s_cell)],
     ]
     story.append(_styled_table(prob_rows, [4.6 * cm, 6.2 * cm, 6.8 * cm]))
-    story.append(Spacer(1, 0.3 * cm))
+    story.append(Spacer(1, 0.25 * cm))
+    story.append(_schema_mnar_vs_mcar())
+    story.append(Spacer(1, 0.25 * cm))
 
     story.extend(_embed_figure("fig1_audit_nettoyage_color.png", "Slide 5 — Figure 1 : Audit Qualité 6 Dimensions (à gauche) et Entonnoir de Nettoyage Polars (à droite)."))
     story.append(
@@ -255,6 +363,8 @@ def build_pdf() -> Path:
     story.append(Spacer(1, 0.25 * cm))
 
     story.append(Paragraph("8. Les Modèles ML de Prédiction Expliqués avec Exemples (Slides 9 – 10)", s_h1))
+    story.append(_schema_clustering_vs_boosting())
+    story.append(Spacer(1, 0.2 * cm))
     ml_rows = [
         [Paragraph("Modèle", s_cell_b), Paragraph("Comment il réfléchit (image simple)", s_cell_b), Paragraph("Résultat observé &amp; intérêt", s_cell_b)],
         [Paragraph("Baseline Médiane", s_cell_b), Paragraph("Répond toujours la médiane (~12 min) sans regarder le trajet.", s_cell), Paragraph("MAE = 7,21 min. C'est le « niveau zéro » que nos modèles doivent battre.", s_cell)],
